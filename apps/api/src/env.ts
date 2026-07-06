@@ -54,7 +54,8 @@ export function loadEnv(env: NodeJS.ProcessEnv = process.env): ApiEnv {
 
   return {
     databaseUrl,
-    port: Number(env.PORT ?? 8080),
+    // 8787 local default (8080 is often reserved on Windows); prod sets PORT=8080 explicitly.
+    port: Number(env.PORT ?? 8787),
     isProd,
     appUrl: env.APP_URL ?? 'http://localhost:5173',
     cognito,

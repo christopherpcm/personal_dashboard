@@ -32,7 +32,7 @@ services:
       COGNITO_CLIENT_ID: ${COGNITO_CLIENT_ID:-}
       COGNITO_REGION: ${COGNITO_REGION:-}
     ports:
-      - '8080:8080'
+      - '8787:8080' # host 8787 -> container 8080 (8080 reserved on some Windows hosts)
     volumes:
       - ./apps/api/src:/app/apps/api/src
       - ./packages/shared/src:/app/packages/shared/src
