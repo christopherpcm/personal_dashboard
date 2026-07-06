@@ -7,6 +7,7 @@ export type ListRow = typeof import('./schema').lists.$inferSelect;
 export * from './client';
 export * from './migrate';
 export * from './scopedDb';
+export * from './projectsDb';
 export * from './bootstrap';
 export * from './events';
 export * from './jobs';

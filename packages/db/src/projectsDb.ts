@@ -1,0 +1,726 @@
+/**
+ * Phase 4 query layer: projects, project members, sprints, board/backlog
+ * tasks, comments, activity, dependencies, notifications, workload.
+ *
+ * Mirrors the scopedDb contract (plan.md §5.4): every query injects
+ * `workspace_id = $ws`; scoping columns are never taken from the caller.
+ * Kept in its own file so sibling waves extending scopedDb.ts never conflict.
+ */
+import { and, asc, desc, eq, inArray, isNull, lt, notInArray, sql } from 'drizzle-orm';
+import type { TaskStatus } from '@flowtick/shared';
+import type { Db } from './client';
+import {
+  activityLog,
+  comments,
+  lists,
+  memberships,
+  notifications,
+  projectMembers,
+  projects,
+  sprints,
+  taskDependencies,
+  tasks,
+  users,
+} from './schema';
+
+export type ProjectRow = typeof projects.$inferSelect;
+export type SprintRow = typeof sprints.$inferSelect;
+export type TaskRow = typeof tasks.$inferSelect;
+export type CommentRow = typeof comments.$inferSelect;
+export type NotificationRow = typeof notifications.$inferSelect;
+
+export type ProjectsScope = ReturnType<typeof projectsScope>;
+
+/** Sprint lifecycle transition results (routes translate to HTTP statuses). */
+export type SprintTransition =
+  | { kind: 'ok'; sprint: SprintRow; movedTaskIds?: string[] }
+  | { kind: 'not_found' }
+  | { kind: 'bad_state'; sprint: SprintRow }
+  | { kind: 'active_exists'; active: SprintRow }
+  | { kind: 'invalid_target' };
+
+export interface ActivityInput {
+  entityType: string;
+  entityId: string;
+  actorId: string;
+  action: string;
+  meta?: Record<string, unknown>;
+}
+
+export function projectsScope(db: Db, workspaceId: string) {
+  const notDeletedProject = and(eq(projects.workspaceId, workspaceId), isNull(projects.deletedAt));
+
+  const projectTaskGuard = (projectId: string) =>
+    and(
+      eq(tasks.workspaceId, workspaceId),
+      eq(tasks.projectId, projectId),
+      isNull(tasks.deletedAt),
+    );
+
+  return {
+    workspaceId,
+
+    // ------------------------------------------------------------------
+    // Projects
+    // ------------------------------------------------------------------
+    projects: {
+      /** All (non-deleted) projects in the workspace — global_admin view. */
+      async all() {
+        return db
+          .select()
+          .from(projects)
+          .where(notDeletedProject)
+          .orderBy(asc(projects.createdAt));
+      },
+      /** Projects the user is a member of. */
+      async forUser(userId: string) {
+        return db
+          .select({ project: projects })
+          .from(projects)
+          .innerJoin(
+            projectMembers,
+            and(eq(projectMembers.projectId, projects.id), eq(projectMembers.userId, userId)),
+          )
+          .where(notDeletedProject)
+          .orderBy(asc(projects.createdAt))
+          .then((rows) => rows.map((r) => r.project));
+      },
+      async byId(id: string) {
+        const rows = await db
+          .select()
+          .from(projects)
+          .where(and(eq(projects.id, id), notDeletedProject))
+          .limit(1);
+        return rows[0] ?? null;
+      },
+      async keyExists(key: string, excludeProjectId?: string) {
+        const rows = await db
+          .select({ id: projects.id })
+          .from(projects)
+          .where(and(eq(projects.workspaceId, workspaceId), eq(projects.key, key)))
+          .limit(2);
+        return rows.some((r) => r.id !== excludeProjectId);
+      },
+      /** Create the project and its initial member set in one transaction. */
+      async create(
+        values: {
+          name: string;
+          key: string;
+          description?: string | undefined;
+          color?: string | undefined;
+          leadUserId: string;
+        },
+        initialMemberIds: string[],
+      ) {
+        return db.transaction(async (tx) => {
+          const rows = await tx
+            .insert(projects)
+            .values({ ...values, workspaceId })
+            .returning();
+          const project = rows[0];
+          if (!project) throw new Error('project insert returned no row');
+          const memberValues = [...new Set(initialMemberIds)].map((userId) => ({
+            projectId: project.id,
+            userId,
+            workspaceId,
+          }));
+          if (memberValues.length > 0) {
+            await tx.insert(projectMembers).values(memberValues).onConflictDoNothing();
+          }
+          return project;
+        });
+      },
+      async update(
+        id: string,
+        patch: Partial<
+          Pick<ProjectRow, 'name' | 'key' | 'description' | 'color' | 'status' | 'leadUserId'>
+        >,
+      ) {
+        const rows = await db
+          .update(projects)
+          .set({ ...patch, updatedAt: new Date() })
+          .where(and(eq(projects.id, id), notDeletedProject))
+          .returning();
+        return rows[0] ?? null;
+      },
+      async softDelete(id: string) {
+        const rows = await db
+          .update(projects)
+          .set({ deletedAt: new Date(), updatedAt: new Date() })
+          .where(and(eq(projects.id, id), notDeletedProject))
+          .returning();
+        return rows[0] ?? null;
+      },
+    },
+
+    // ------------------------------------------------------------------
+    // Project members
+    // ------------------------------------------------------------------
+    members: {
+      async ofProject(projectId: string) {
+        return db
+          .select({
+            userId: projectMembers.userId,
+            email: users.email,
+            displayName: users.displayName,
+          })
+          .from(projectMembers)
+          .innerJoin(users, eq(projectMembers.userId, users.id))
+          .where(
+            and(eq(projectMembers.projectId, projectId), eq(projectMembers.workspaceId, workspaceId)),
+          )
+          .orderBy(asc(users.email));
+      },
+      async isMember(projectId: string, userId: string) {
+        const rows = await db
+          .select({ userId: projectMembers.userId })
+          .from(projectMembers)
+          .where(
+            and(
+              eq(projectMembers.projectId, projectId),
+              eq(projectMembers.userId, userId),
+              eq(projectMembers.workspaceId, workspaceId),
+            ),
+          )
+          .limit(1);
+        return rows.length > 0;
+      },
+      async add(projectId: string, userId: string) {
+        const rows = await db
+          .insert(projectMembers)
+          .values({ projectId, userId, workspaceId })
+          .onConflictDoNothing()
+          .returning();
+        return rows[0] ?? null; // null => already a member
+      },
+      /** Remove a member and unassign their open tasks in this project. */
+      async remove(projectId: string, userId: string) {
+        return db.transaction(async (tx) => {
+          const removed = await tx
+            .delete(projectMembers)
+            .where(
+              and(
+                eq(projectMembers.projectId, projectId),
+                eq(projectMembers.userId, userId),
+                eq(projectMembers.workspaceId, workspaceId),
+              ),
+            )
+            .returning();
+          if (removed.length === 0) return false;
+          await tx
+            .update(tasks)
+            .set({ assigneeId: null, updatedAt: new Date() })
+            .where(and(projectTaskGuard(projectId), eq(tasks.assigneeId, userId)));
+          return true;
+        });
+      },
+      /** All workspace members (for mention matching + candidate pickers). */
+      async workspaceMembers() {
+        return db
+          .select({
+            userId: memberships.userId,
+            role: memberships.role,
+            email: users.email,
+            displayName: users.displayName,
+          })
+          .from(memberships)
+          .innerJoin(users, eq(memberships.userId, users.id))
+          .where(eq(memberships.workspaceId, workspaceId))
+          .orderBy(asc(users.email));
+      },
+      async isWorkspaceMember(userId: string) {
+        const rows = await db
+          .select({ userId: memberships.userId })
+          .from(memberships)
+          .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
+          .limit(1);
+        return rows.length > 0;
+      },
+    },
+
+    // ------------------------------------------------------------------
+    // Sprints
+    // ------------------------------------------------------------------
+    sprints: {
+      async forProject(projectId: string) {
+        return db
+          .select()
+          .from(sprints)
+          .where(and(eq(sprints.workspaceId, workspaceId), eq(sprints.projectId, projectId)))
+          .orderBy(asc(sprints.createdAt));
+      },
+      async byId(projectId: string, sprintId: string) {
+        const rows = await db
+          .select()
+          .from(sprints)
+          .where(
+            and(
+              eq(sprints.id, sprintId),
+              eq(sprints.projectId, projectId),
+              eq(sprints.workspaceId, workspaceId),
+            ),
+          )
+          .limit(1);
+        return rows[0] ?? null;
+      },
+      async activeForProject(projectId: string) {
+        const rows = await db
+          .select()
+          .from(sprints)
+          .where(
+            and(
+              eq(sprints.workspaceId, workspaceId),
+              eq(sprints.projectId, projectId),
+              eq(sprints.status, 'active'),
+            ),
+          )
+          .limit(1);
+        return rows[0] ?? null;
+      },
+      async create(
+        projectId: string,
+        values: {
+          name: string;
+          goal?: string | undefined;
+          startDate?: string | undefined;
+          endDate?: string | undefined;
+        },
+      ) {
+        const rows = await db
+          .insert(sprints)
+          .values({ ...values, projectId, workspaceId })
+          .returning();
+        const row = rows[0];
+        if (!row) throw new Error('sprint insert returned no row');
+        return row;
+      },
+      async update(
+        projectId: string,
+        sprintId: string,
+        patch: Partial<Pick<SprintRow, 'name' | 'goal' | 'startDate' | 'endDate'>>,
+      ) {
+        const rows = await db
+          .update(sprints)
+          .set({ ...patch, updatedAt: new Date() })
+          .where(
+            and(
+              eq(sprints.id, sprintId),
+              eq(sprints.projectId, projectId),
+              eq(sprints.workspaceId, workspaceId),
+            ),
+          )
+          .returning();
+        return rows[0] ?? null;
+      },
+      /** Delete a sprint; its tasks fall back to the backlog. */
+      async delete(projectId: string, sprintId: string) {
+        return db.transaction(async (tx) => {
+          await tx
+            .update(tasks)
+            .set({ sprintId: null, updatedAt: new Date() })
+            .where(and(projectTaskGuard(projectId), eq(tasks.sprintId, sprintId)));
+          const rows = await tx
+            .delete(sprints)
+            .where(
+              and(
+                eq(sprints.id, sprintId),
+                eq(sprints.projectId, projectId),
+                eq(sprints.workspaceId, workspaceId),
+              ),
+            )
+            .returning();
+          return rows[0] ?? null;
+        });
+      },
+      /**
+       * planned -> active, enforcing ONE active sprint per project.
+       * The project row is locked as the mutex anchor so two concurrent
+       * starts serialize (plan.md §7.3).
+       */
+      async start(projectId: string, sprintId: string): Promise<SprintTransition> {
+        return db.transaction(async (tx) => {
+          await tx
+            .select({ id: projects.id })
+            .from(projects)
+            .where(and(eq(projects.id, projectId), eq(projects.workspaceId, workspaceId)))
+            .for('update');
+          const sprintRows = await tx
+            .select()
+            .from(sprints)
+            .where(
+              and(
+                eq(sprints.id, sprintId),
+                eq(sprints.projectId, projectId),
+                eq(sprints.workspaceId, workspaceId),
+              ),
+            )
+            .limit(1);
+          const sprint = sprintRows[0];
+          if (!sprint) return { kind: 'not_found' };
+          if (sprint.status !== 'planned') return { kind: 'bad_state', sprint };
+          const activeRows = await tx
+            .select()
+            .from(sprints)
+            .where(
+              and(
+                eq(sprints.workspaceId, workspaceId),
+                eq(sprints.projectId, projectId),
+                eq(sprints.status, 'active'),
+              ),
+            )
+            .limit(1);
+          const active = activeRows[0];
+          if (active) return { kind: 'active_exists', active };
+          const updated = await tx
+            .update(sprints)
+            .set({ status: 'active', updatedAt: new Date() })
+            .where(eq(sprints.id, sprintId))
+            .returning();
+          const row = updated[0];
+          if (!row) throw new Error('sprint start returned no row');
+          return { kind: 'ok', sprint: row };
+        });
+      },
+      /**
+       * active -> completed; unfinished tasks move to `moveToSprintId`
+       * (another non-completed sprint of the SAME project) or the backlog.
+       */
+      async complete(
+        projectId: string,
+        sprintId: string,
+        moveToSprintId: string | null,
+      ): Promise<SprintTransition> {
+        return db.transaction(async (tx) => {
+          const sprintRows = await tx
+            .select()
+            .from(sprints)
+            .where(
+              and(
+                eq(sprints.id, sprintId),
+                eq(sprints.projectId, projectId),
+                eq(sprints.workspaceId, workspaceId),
+              ),
+            )
+            .limit(1);
+          const sprint = sprintRows[0];
+          if (!sprint) return { kind: 'not_found' };
+          if (sprint.status !== 'active') return { kind: 'bad_state', sprint };
+
+          if (moveToSprintId !== null) {
+            if (moveToSprintId === sprintId) return { kind: 'invalid_target' };
+            const targetRows = await tx
+              .select()
+              .from(sprints)
+              .where(
+                and(
+                  eq(sprints.id, moveToSprintId),
+                  eq(sprints.projectId, projectId),
+                  eq(sprints.workspaceId, workspaceId),
+                ),
+              )
+              .limit(1);
+            const target = targetRows[0];
+            if (!target || target.status === 'completed') return { kind: 'invalid_target' };
+          }
+
+          const moved = await tx
+            .update(tasks)
+            .set({ sprintId: moveToSprintId, updatedAt: new Date() })
+            .where(
+              and(
+                projectTaskGuard(projectId),
+                eq(tasks.sprintId, sprintId),
+                notInArray(tasks.status, ['done', 'wontdo']),
+              ),
+            )
+            .returning({ id: tasks.id });
+
+          const updated = await tx
+            .update(sprints)
+            .set({ status: 'completed', updatedAt: new Date() })
+            .where(eq(sprints.id, sprintId))
+            .returning();
+          const row = updated[0];
+          if (!row) throw new Error('sprint complete returned no row');
+          return { kind: 'ok', sprint: row, movedTaskIds: moved.map((m) => m.id) };
+        });
+      },
+    },
+
+    // ------------------------------------------------------------------
+    // Project tasks (board + backlog + timeline)
+    // ------------------------------------------------------------------
+    tasks: {
+      /** sprintId: string = that sprint; null = backlog; undefined = all. */
+      async forProject(projectId: string, sprintId?: string | null) {
+        return db
+          .select()
+          .from(tasks)
+          .where(
+            and(
+              projectTaskGuard(projectId),
+              sprintId === undefined
+                ? undefined
+                : sprintId === null
+                  ? isNull(tasks.sprintId)
+                  : eq(tasks.sprintId, sprintId),
+            ),
+          )
+          .orderBy(asc(tasks.sortOrder), asc(tasks.createdAt));
+      },
+      async byId(projectId: string, taskId: string) {
+        const rows = await db
+          .select()
+          .from(tasks)
+          .where(and(eq(tasks.id, taskId), projectTaskGuard(projectId)))
+          .limit(1);
+        return rows[0] ?? null;
+      },
+      /** Any (non-deleted) task in the workspace + its list owner if personal. */
+      async anyByIdWithListOwner(taskId: string) {
+        const rows = await db
+          .select({ task: tasks, listOwnerId: lists.ownerUserId })
+          .from(tasks)
+          .leftJoin(lists, eq(tasks.listId, lists.id))
+          .where(
+            and(eq(tasks.id, taskId), eq(tasks.workspaceId, workspaceId), isNull(tasks.deletedAt)),
+          )
+          .limit(1);
+        return rows[0] ?? null;
+      },
+      async create(
+        projectId: string,
+        values: {
+          title: string;
+          descriptionMd?: string | undefined;
+          priority?: TaskRow['priority'] | undefined;
+          status?: TaskStatus | undefined;
+          sprintId?: string | null | undefined;
+          assigneeId?: string | null | undefined;
+          estimatePoints?: number | null | undefined;
+          dueAt?: Date | null | undefined;
+          startAt?: Date | null | undefined;
+          sortOrder: number;
+          createdBy: string;
+        },
+      ) {
+        const rows = await db
+          .insert(tasks)
+          .values({
+            ...values,
+            // scoping + XOR home are forced here — never taken from the caller
+            workspaceId,
+            projectId,
+            listId: null,
+            completedAt:
+              values.status === 'done' || values.status === 'wontdo' ? new Date() : null,
+          })
+          .returning();
+        const row = rows[0];
+        if (!row) throw new Error('task insert returned no row');
+        return row;
+      },
+      async update(
+        projectId: string,
+        taskId: string,
+        patch: Partial<
+          Pick<
+            TaskRow,
+            | 'title'
+            | 'descriptionMd'
+            | 'priority'
+            | 'status'
+            | 'estimatePoints'
+            | 'dueAt'
+            | 'startAt'
+            | 'sortOrder'
+            | 'sprintId'
+            | 'assigneeId'
+            | 'completedAt'
+          >
+        >,
+      ) {
+        const rows = await db
+          .update(tasks)
+          .set({ ...patch, updatedAt: new Date() })
+          .where(and(eq(tasks.id, taskId), projectTaskGuard(projectId)))
+          .returning();
+        return rows[0] ?? null;
+      },
+      /** Next sort_order for appending to the project board/backlog. */
+      async nextSortOrder(projectId: string) {
+        const rows = await db
+          .select({ max: sql<number | null>`max(${tasks.sortOrder})` })
+          .from(tasks)
+          .where(projectTaskGuard(projectId));
+        return (rows[0]?.max ?? 0) + 1;
+      },
+      /** Per-assignee × status counts + points for the board header. */
+      async workload(projectId: string, sprintId?: string | null) {
+        return db
+          .select({
+            assigneeId: tasks.assigneeId,
+            status: tasks.status,
+            count: sql<number>`count(*)::int`,
+            points: sql<number>`coalesce(sum(${tasks.estimatePoints}), 0)::float`,
+          })
+          .from(tasks)
+          .where(
+            and(
+              projectTaskGuard(projectId),
+              sprintId === undefined
+                ? undefined
+                : sprintId === null
+                  ? isNull(tasks.sprintId)
+                  : eq(tasks.sprintId, sprintId),
+            ),
+          )
+          .groupBy(tasks.assigneeId, tasks.status);
+      },
+    },
+
+    // ------------------------------------------------------------------
+    // Comments
+    // ------------------------------------------------------------------
+    comments: {
+      async forTask(taskId: string) {
+        return db
+          .select({
+            id: comments.id,
+            taskId: comments.taskId,
+            authorId: comments.authorId,
+            authorName: users.displayName,
+            authorEmail: users.email,
+            bodyMd: comments.bodyMd,
+            createdAt: comments.createdAt,
+          })
+          .from(comments)
+          .innerJoin(users, eq(comments.authorId, users.id))
+          .where(and(eq(comments.taskId, taskId), eq(comments.workspaceId, workspaceId)))
+          .orderBy(asc(comments.createdAt));
+      },
+      async create(values: { taskId: string; authorId: string; bodyMd: string }) {
+        const rows = await db
+          .insert(comments)
+          .values({ ...values, workspaceId })
+          .returning();
+        const row = rows[0];
+        if (!row) throw new Error('comment insert returned no row');
+        return row;
+      },
+    },
+
+    // ------------------------------------------------------------------
+    // Activity (feed filters on meta->>'projectId' — writers must set it)
+    // ------------------------------------------------------------------
+    activity: {
+      async add(entry: ActivityInput) {
+        await db.insert(activityLog).values({
+          workspaceId,
+          entityType: entry.entityType,
+          entityId: entry.entityId,
+          actorId: entry.actorId,
+          action: entry.action,
+          meta: entry.meta ?? {},
+        });
+      },
+      async forProject(projectId: string, limit = 50, before?: Date) {
+        return db
+          .select({
+            id: activityLog.id,
+            entityType: activityLog.entityType,
+            entityId: activityLog.entityId,
+            actorId: activityLog.actorId,
+            actorName: users.displayName,
+            actorEmail: users.email,
+            action: activityLog.action,
+            meta: activityLog.meta,
+            createdAt: activityLog.createdAt,
+          })
+          .from(activityLog)
+          .leftJoin(users, eq(activityLog.actorId, users.id))
+          .where(
+            and(
+              eq(activityLog.workspaceId, workspaceId),
+              sql`${activityLog.meta}->>'projectId' = ${projectId}`,
+              before ? lt(activityLog.createdAt, before) : undefined,
+            ),
+          )
+          .orderBy(desc(activityLog.createdAt))
+          .limit(limit);
+      },
+    },
+
+    // ------------------------------------------------------------------
+    // Task dependencies (timeline connectors)
+    // ------------------------------------------------------------------
+    dependencies: {
+      async forTasks(taskIds: string[]) {
+        if (taskIds.length === 0) return [];
+        return db
+          .select({
+            predecessorTaskId: taskDependencies.predecessorTaskId,
+            successorTaskId: taskDependencies.successorTaskId,
+          })
+          .from(taskDependencies)
+          .where(
+            and(
+              eq(taskDependencies.workspaceId, workspaceId),
+              inArray(taskDependencies.predecessorTaskId, taskIds),
+              inArray(taskDependencies.successorTaskId, taskIds),
+            ),
+          );
+      },
+      async exists(predecessorTaskId: string, successorTaskId: string) {
+        const rows = await db
+          .select({ p: taskDependencies.predecessorTaskId })
+          .from(taskDependencies)
+          .where(
+            and(
+              eq(taskDependencies.workspaceId, workspaceId),
+              eq(taskDependencies.predecessorTaskId, predecessorTaskId),
+              eq(taskDependencies.successorTaskId, successorTaskId),
+            ),
+          )
+          .limit(1);
+        return rows.length > 0;
+      },
+      async add(predecessorTaskId: string, successorTaskId: string) {
+        const rows = await db
+          .insert(taskDependencies)
+          .values({ workspaceId, predecessorTaskId, successorTaskId })
+          .onConflictDoNothing()
+          .returning();
+        return rows[0] ?? null; // null => already exists
+      },
+      async remove(predecessorTaskId: string, successorTaskId: string) {
+        const rows = await db
+          .delete(taskDependencies)
+          .where(
+            and(
+              eq(taskDependencies.workspaceId, workspaceId),
+              eq(taskDependencies.predecessorTaskId, predecessorTaskId),
+              eq(taskDependencies.successorTaskId, successorTaskId),
+            ),
+          )
+          .returning();
+        return rows.length > 0;
+      },
+    },
+
+    // ------------------------------------------------------------------
+    // Notifications (assignments + mentions)
+    // ------------------------------------------------------------------
+    notifications: {
+      async create(values: { userId: string; type: string; payload: Record<string, unknown> }) {
+        const rows = await db
+          .insert(notifications)
+          .values({ ...values, workspaceId })
+          .returning();
+        const row = rows[0];
+        if (!row) throw new Error('notification insert returned no row');
+        return row;
+      },
+    },
+  };
+}
