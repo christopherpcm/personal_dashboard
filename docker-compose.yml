@@ -1,0 +1,73 @@
+# Local stack (plan.md §13). NOTE: Docker is not installed on the primary dev
+# machine — `pnpm dev` (embedded Postgres) is the no-Docker path; this file is
+# the parity path for machines that do have Docker.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: flowtick
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d flowtick']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      target: dev
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/flowtick
+      PORT: 8080
+      NODE_ENV: development
+      APP_URL: http://localhost:5173
+      # Cognito vars optional in dev; DevVerifier + /v1/dev/login otherwise.
+      COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:-}
+      COGNITO_CLIENT_ID: ${COGNITO_CLIENT_ID:-}
+      COGNITO_REGION: ${COGNITO_REGION:-}
+    ports:
+      - '8080:8080'
+    volumes:
+      - ./apps/api/src:/app/apps/api/src
+      - ./packages/shared/src:/app/packages/shared/src
+      - ./packages/db/src:/app/packages/db/src
+      - ./packages/db/drizzle:/app/packages/db/drizzle
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Vite dev server proxying /v1 (incl. SSE) -> api, same-origin locally too.
+  # apps/web is built in a parallel worktree; this service only works once it
+  # has been merged in.
+  web:
+    build:
+      context: .
+      target: dev
+    command: ['pnpm', '--filter', 'web', 'run', 'dev', '--', '--host']
+    environment:
+      VITE_COGNITO_AUTHORITY: ${VITE_COGNITO_AUTHORITY:-}
+      VITE_COGNITO_CLIENT_ID: ${VITE_COGNITO_CLIENT_ID:-}
+    ports:
+      - '5173:5173'
+    volumes:
+      - ./apps/web:/app/apps/web
+      - ./packages/shared/src:/app/packages/shared/src
+    depends_on:
+      - api
+
+  adminer:
+    image: adminer
+    profiles: ['tools'] # optional DB GUI: docker compose --profile tools up
+    ports:
+      - '8081:8080'
+    depends_on:
+      - postgres
+
+volumes:
+  pgdata:
