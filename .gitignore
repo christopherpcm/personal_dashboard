@@ -1,0 +1,22 @@
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# env & secrets
+.env
+.env.*
+!.env.example
+
+# local databases
+.pgdata/
+.embedded-postgres/
+
+# test artifacts
+playwright-report/
+test-results/
+
+# misc
+.DS_Store
+Thumbs.db
