@@ -1,3 +1,9 @@
 packages:
   - apps/*
   - packages/*
+
+# postinstall scripts allowed to run (pnpm >=10 blocks all by default)
+onlyBuiltDependencies:
+  - esbuild
+  - embedded-postgres
+  - "@embedded-postgres/windows-x64"
