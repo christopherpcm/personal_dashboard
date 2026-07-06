@@ -1,0 +1,63 @@
+/**
+ * Long-running embedded Postgres for local development (started by the root
+ * `pnpm dev` script). Persistent data dir at <repo>/.embedded-postgres/dev,
+ * fixed port 5433 so DATABASE_URL stays stable.
+ */
+import { existsSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import EmbeddedPostgres from 'embedded-postgres';
+
+const PORT = Number(process.env.FLOWTICK_DEV_DB_PORT ?? 5433);
+const DB_NAME = 'flowtick';
+
+async function main(): Promise<void> {
+  // this file: packages/db/src/testing/dev-db.ts -> repo root is 4 levels up
+  const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
+  const dataDir = path.join(repoRoot, '.embedded-postgres', 'dev');
+  await mkdir(path.dirname(dataDir), { recursive: true });
+
+  const initialised = existsSync(path.join(dataDir, 'PG_VERSION'));
+  const pg = new EmbeddedPostgres({
+    databaseDir: dataDir,
+    user: 'postgres',
+    password: 'postgres',
+    port: PORT,
+    persistent: true,
+  });
+
+  if (!initialised) {
+    console.log(`[dev-db] initialising data dir ${dataDir}`);
+    await pg.initialise();
+  }
+  await pg.start();
+  if (!initialised) {
+    await pg.createDatabase(DB_NAME);
+  }
+  console.log(`[dev-db] ready: postgres://postgres:postgres@localhost:${PORT}/${DB_NAME}`);
+
+  let stopping = false;
+  const shutdown = async (signal: string) => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`[dev-db] ${signal} received, stopping…`);
+    try {
+      await pg.stop();
+    } finally {
+      process.exit(0);
+    }
+  };
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  // keep the process alive
+  setInterval(() => undefined, 60_000);
+}
+
+main().catch((err) => {
+  console.error('[dev-db] failed to start embedded Postgres:', err);
+  console.error(
+    '[dev-db] fallback: set DATABASE_URL to an external Postgres and re-run `pnpm dev`.',
+  );
+  process.exit(1);
+});

@@ -1,0 +1,105 @@
+/**
+ * Role/permission model (plan.md §5). `can()` is the single source of truth,
+ * used by the backend to authorize and by the frontend to hide UI.
+ * Backend is authoritative; frontend gating is UX only.
+ */
+
+export const ROLES = ['member', 'project_admin', 'global_admin'] as const;
+export type Role = (typeof ROLES)[number];
+
+/**
+ * Context about the resource being acted on. All flags default to `false`
+ * when omitted — `can()` fails closed.
+ */
+export interface ResourceContext {
+  /** Caller owns the personal entity (list/tag/habit/filter/...). */
+  isOwner?: boolean;
+  /** Caller is the lead of the project in question. */
+  isProjectLead?: boolean;
+  /** Caller is a member of the project in question. */
+  isProjectMember?: boolean;
+  /** Caller is the assignee of the task in question. */
+  isAssignee?: boolean;
+}
+
+export const PERMISSION_ACTIONS = [
+  // Workspace administration
+  'workspace.view',
+  'workspace.manageSettings',
+  'workspace.members.view',
+  'workspace.members.invite',
+  'workspace.members.changeRole',
+  'workspace.members.remove',
+  // Projects & sprints
+  'project.create',
+  'project.view',
+  'project.edit',
+  'project.delete',
+  'project.members.manage',
+  'sprint.manage',
+  // Tasks in projects
+  'task.assign',
+  'task.updateAssigned',
+  'task.comment',
+  // Personal data (lists, tags, habits, filters, focus, personal tasks).
+  // NOTE: even global_admin does NOT see/manage other users' personal data.
+  'personal.manage',
+] as const;
+
+export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
+
+type Rule = boolean | ((resource: ResourceContext) => boolean);
+
+const owner = (r: ResourceContext) => r.isOwner === true;
+const lead = (r: ResourceContext) => r.isProjectLead === true;
+const projectMember = (r: ResourceContext) => r.isProjectMember === true;
+const assignee = (r: ResourceContext) => r.isAssignee === true;
+
+/**
+ * The permission map: action -> role -> rule.
+ *
+ * - Member: CRUD own personal data; view projects they belong to; update tasks
+ *   assigned to them; comment on projects they belong to.
+ * - Project Admin: member powers + create projects; edit/delete/manage members/
+ *   sprints/assignment for projects they LEAD.
+ * - Global Admin: workspace administration + all projects, but NOT other
+ *   users' personal data.
+ */
+const PERMISSIONS: Record<PermissionAction, Record<Role, Rule>> = {
+  'workspace.view': { member: true, project_admin: true, global_admin: true },
+  'workspace.manageSettings': { member: false, project_admin: false, global_admin: true },
+  'workspace.members.view': { member: false, project_admin: false, global_admin: true },
+  'workspace.members.invite': { member: false, project_admin: false, global_admin: true },
+  'workspace.members.changeRole': { member: false, project_admin: false, global_admin: true },
+  'workspace.members.remove': { member: false, project_admin: false, global_admin: true },
+
+  'project.create': { member: false, project_admin: true, global_admin: true },
+  'project.view': { member: projectMember, project_admin: projectMember, global_admin: true },
+  'project.edit': { member: false, project_admin: lead, global_admin: true },
+  'project.delete': { member: false, project_admin: lead, global_admin: true },
+  'project.members.manage': { member: false, project_admin: lead, global_admin: true },
+  'sprint.manage': { member: false, project_admin: lead, global_admin: true },
+
+  'task.assign': { member: false, project_admin: lead, global_admin: true },
+  'task.updateAssigned': {
+    member: assignee,
+    project_admin: (r) => assignee(r) || lead(r),
+    global_admin: true,
+  },
+  'task.comment': { member: projectMember, project_admin: projectMember, global_admin: true },
+
+  'personal.manage': { member: owner, project_admin: owner, global_admin: owner },
+};
+
+/**
+ * Check whether `role` may perform `action` on a resource described by
+ * `resource`. Unknown context flags default to false (fail closed).
+ */
+export function can(
+  role: Role,
+  action: PermissionAction,
+  resource: ResourceContext = {},
+): boolean {
+  const rule = PERMISSIONS[action][role];
+  return typeof rule === 'function' ? rule(resource) : rule;
+}

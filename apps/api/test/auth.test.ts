@@ -1,0 +1,124 @@
+import { afterAll, describe, expect, inject, it } from 'vitest';
+import { sign } from 'hono/jwt';
+import { devSubForEmail } from '@flowtick/db';
+import { loadEnv } from '../src/env';
+import { createVerifier, DevVerifier, type TokenClaims } from '../src/auth/verifier';
+import { api, devLogin, startTestServer } from './helpers';
+import type { RunningServer } from '../src/server';
+
+const dbUrl = inject('dbUrl');
+
+const baseEnv = { DATABASE_URL: 'postgres://x:y@localhost:5432/z' };
+
+describe('loadEnv', () => {
+  it('production without Cognito config is a hard boot failure', () => {
+    expect(() => loadEnv({ ...baseEnv, NODE_ENV: 'production' } as NodeJS.ProcessEnv)).toThrow(
+      /COGNITO_USER_POOL_ID/,
+    );
+  });
+
+  it('production with Cognito config boots', () => {
+    const env = loadEnv({
+      ...baseEnv,
+      NODE_ENV: 'production',
+      COGNITO_USER_POOL_ID: 'us-east-1_abc123',
+      COGNITO_CLIENT_ID: 'client123',
+      COGNITO_REGION: 'us-east-1',
+    } as NodeJS.ProcessEnv);
+    expect(env.isProd).toBe(true);
+    expect(env.cognito?.userPoolId).toBe('us-east-1_abc123');
+  });
+
+  it('cognito pool without client id is rejected', () => {
+    expect(() =>
+      loadEnv({ ...baseEnv, COGNITO_USER_POOL_ID: 'us-east-1_abc123' } as NodeJS.ProcessEnv),
+    ).toThrow(/COGNITO_CLIENT_ID/);
+  });
+
+  it('missing DATABASE_URL is rejected', () => {
+    expect(() => loadEnv({} as NodeJS.ProcessEnv)).toThrow(/DATABASE_URL/);
+  });
+
+  it('dev mode without Cognito selects the DevVerifier', () => {
+    const env = loadEnv({ ...baseEnv } as NodeJS.ProcessEnv);
+    expect(createVerifier(env)).toBeInstanceOf(DevVerifier);
+  });
+});
+
+describe('DevVerifier', () => {
+  it('verifies HS256 tokens and extracts claims', async () => {
+    const secret = 'test-secret';
+    const now = Math.floor(Date.now() / 1000);
+    const token = await sign(
+      { sub: devSubForEmail('a@b.dev'), email: 'a@b.dev', name: 'A B', iat: now, exp: now + 60 },
+      secret,
+      'HS256',
+    );
+    const verifier = new DevVerifier(secret);
+    const claims = await verifier.verify(token);
+    expect(claims).toEqual({ sub: devSubForEmail('a@b.dev'), email: 'a@b.dev', name: 'A B' });
+  });
+
+  it('rejects tokens signed with a different secret', async () => {
+    const token = await sign({ sub: 'dev-x', email: 'x@y.dev' }, 'other-secret', 'HS256');
+    await expect(new DevVerifier('test-secret').verify(token)).rejects.toThrow();
+  });
+
+  it('rejects expired tokens', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await sign(
+      { sub: 'dev-x', email: 'x@y.dev', exp: now - 10 },
+      'test-secret',
+      'HS256',
+    );
+    await expect(new DevVerifier('test-secret').verify(token)).rejects.toThrow();
+  });
+});
+
+describe.skipIf(!dbUrl)('dev login route (integration)', () => {
+  const servers: RunningServer[] = [];
+
+  afterAll(async () => {
+    for (const s of servers) await s.close();
+  });
+
+  it('mints tokens with sub = "dev-" + short email hash', async () => {
+    const server = await startTestServer(dbUrl);
+    servers.push(server);
+    const token = await devLogin(server.url, 'contract@flowtick.dev', 'Contract Tester');
+
+    const me = await api(server.url, token, 'GET', '/v1/me');
+    expect(me.status).toBe(200);
+    expect(me.body.user.id).toBe(devSubForEmail('contract@flowtick.dev'));
+    expect(me.body.user.email).toBe('contract@flowtick.dev');
+    expect(me.body.user.displayName).toBe('Contract Tester');
+  });
+
+  it('is 404 in production (route never registered)', async () => {
+    const stubVerifier = {
+      verify: async (): Promise<TokenClaims> => ({ sub: 'prod-user', email: 'p@x.dev' }),
+    };
+    const server = await startTestServer(dbUrl, { isProd: true, verifier: stubVerifier });
+    servers.push(server);
+
+    const res = await fetch(`${server.url}/v1/dev/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'x@y.dev' }),
+    });
+    expect(res.status).toBe(404);
+  });
+
+  it('validates the body with the shared schema', async () => {
+    const server = await startTestServer(dbUrl);
+    servers.push(server);
+    const res = await fetch(`${server.url}/v1/dev/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'not-an-email' }),
+    });
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe('invalid_request');
+  });
+});

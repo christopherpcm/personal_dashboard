@@ -1,0 +1,47 @@
+# syntax=docker/dockerfile:1
+# One image serves EVERYTHING (plan.md §13): built React frontend (static +
+# SPA fallback), the /v1 API, and the SSE stream. The dev stage is used by
+# docker-compose with mounted sources; the runtime stage is what deploys.
+
+# --- base: node + pnpm ------------------------------------------------------
+FROM node:20-slim AS base
+ENV PNPM_HOME=/pnpm PATH="/pnpm:$PATH"
+RUN corepack enable
+WORKDIR /app
+
+# --- deps: install the full workspace once ---------------------------------
+FROM base AS deps
+COPY pnpm-workspace.yaml package.json ./
+COPY pnpm-lock.yaml ./
+COPY packages/shared/package.json packages/shared/
+COPY packages/db/package.json packages/db/
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+RUN pnpm install --frozen-lockfile
+
+# --- dev: watch-mode API for docker-compose (sources are volume-mounted) ----
+FROM deps AS dev
+COPY . .
+ENV NODE_ENV=development
+EXPOSE 8080
+CMD ["pnpm", "--filter", "@flowtick/api", "run", "dev"]
+
+# --- build: web (Vite) + api (esbuild bundle) --------------------------------
+FROM deps AS build
+COPY . .
+RUN pnpm --filter web run build \
+ && pnpm --filter @flowtick/api run build
+
+# --- runtime: slim image, migrate-then-serve on boot -------------------------
+FROM node:20-slim AS runtime
+WORKDIR /app
+ENV NODE_ENV=production \
+    PORT=8080 \
+    MIGRATIONS_DIR=/app/migrations \
+    WEB_DIST_DIR=/app/public
+COPY --from=build /app/apps/api/dist ./dist
+COPY --from=build /app/packages/db/drizzle ./migrations
+COPY --from=build /app/apps/web/dist ./public
+EXPOSE 8080
+# boot: advisory-locked drizzle migrate() runs inside the entrypoint (src/index.ts)
+CMD ["node", "dist/index.js"]
