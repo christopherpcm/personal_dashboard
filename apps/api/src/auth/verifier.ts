@@ -1,0 +1,84 @@
+/**
+ * Token verification (plan.md §0 auth decision + prompt contract).
+ *
+ * - CognitoVerifier: aws-jwt-verify against the pool JWKS, ID token. Used
+ *   whenever COGNITO_USER_POOL_ID is set.
+ * - DevVerifier: HS256 via DEV_JWT_SECRET. ONLY when NODE_ENV !== production
+ *   (loadEnv hard-fails a production boot without Cognito config).
+ */
+import { CognitoJwtVerifier } from 'aws-jwt-verify';
+import { verify as verifyJwt } from 'hono/jwt';
+import type { ApiEnv } from '../env';
+
+export interface TokenClaims {
+  sub: string;
+  email: string;
+  name?: string;
+}
+
+export interface TokenVerifier {
+  /** Resolve verified claims or throw (any throw => 401). */
+  verify(token: string): Promise<TokenClaims>;
+}
+
+export class CognitoVerifier implements TokenVerifier {
+  private readonly verifier;
+
+  constructor(config: { userPoolId: string; clientId: string }) {
+    this.verifier = CognitoJwtVerifier.create({
+      userPoolId: config.userPoolId,
+      tokenUse: 'id', // the ID token carries sub + email (invite matching)
+      clientId: config.clientId,
+    });
+  }
+
+  async verify(token: string): Promise<TokenClaims> {
+    const payload = await this.verifier.verify(token);
+    const email = typeof payload.email === 'string' ? payload.email : undefined;
+    if (!email) {
+      throw new Error('ID token is missing the email claim');
+    }
+    return {
+      sub: payload.sub,
+      email,
+      ...(typeof payload.name === 'string' ? { name: payload.name } : {}),
+    };
+  }
+}
+
+export class DevVerifier implements TokenVerifier {
+  constructor(private readonly secret: string) {}
+
+  async verify(token: string): Promise<TokenClaims> {
+    const payload = await verifyJwt(token, this.secret, 'HS256');
+    const sub = typeof payload.sub === 'string' ? payload.sub : undefined;
+    const email = typeof payload.email === 'string' ? payload.email : undefined;
+    if (!sub || !email) {
+      throw new Error('dev token is missing sub/email claims');
+    }
+    return {
+      sub,
+      email,
+      ...(typeof payload.name === 'string' ? { name: payload.name } : {}),
+    };
+  }
+}
+
+/** Pick the verifier from env. Production without Cognito already hard-failed in loadEnv. */
+export function createVerifier(env: ApiEnv): TokenVerifier {
+  if (env.cognito) {
+    return new CognitoVerifier(env.cognito);
+  }
+  if (env.isProd) {
+    // belt-and-braces: loadEnv() already threw in this configuration
+    throw new Error('FATAL: refusing to use the dev token verifier in production');
+  }
+  console.warn(
+    '\n============================================================\n' +
+      ' WARNING: DEV token verifier active (HS256, DEV_JWT_SECRET).\n' +
+      ' Cognito is NOT configured. Never use this in production.\n' +
+      ' POST /v1/dev/login mints tokens for local development.\n' +
+      '============================================================\n',
+  );
+  return new DevVerifier(env.devJwtSecret);
+}
