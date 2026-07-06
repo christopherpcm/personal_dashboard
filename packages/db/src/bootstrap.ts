@@ -1,0 +1,126 @@
+/**
+ * Bootstrap-scope helpers (plan.md §5.3): the only queries that legitimately
+ * run WITHOUT a workspace scope. They deal with identity (users), workspace
+ * membership resolution, workspace creation, and login-time invite matching.
+ */
+import { and, eq, isNull } from 'drizzle-orm';
+import { INBOX_LIST_NAME, type Role } from '@flowtick/shared';
+import type { Db } from './client';
+import { invites, lists, memberships, users, workspaces } from './schema';
+
+export interface IdentityClaims {
+  sub: string;
+  email: string;
+  name?: string | undefined;
+}
+
+/** Upsert the users row from verified token claims (login side effect #1). */
+export async function upsertUserFromClaims(db: Db, claims: IdentityClaims) {
+  const email = claims.email.toLowerCase();
+  const rows = await db
+    .insert(users)
+    .values({ id: claims.sub, email, displayName: claims.name ?? null })
+    .onConflictDoUpdate({
+      target: users.id,
+      set: {
+        email,
+        ...(claims.name !== undefined ? { displayName: claims.name } : {}),
+        updatedAt: new Date(),
+      },
+    })
+    .returning();
+  const row = rows[0];
+  if (!row) throw new Error('user upsert returned no row');
+  return row;
+}
+
+/**
+ * Accept any open invites matching the verified email claim (login side
+ * effect #2): create the membership and stamp accepted_at.
+ */
+export async function acceptOpenInvites(db: Db, userId: string, email: string): Promise<number> {
+  const lowered = email.toLowerCase();
+  const open = await db
+    .select()
+    .from(invites)
+    .where(and(eq(invites.email, lowered), isNull(invites.acceptedAt)));
+  if (open.length === 0) return 0;
+
+  let accepted = 0;
+  for (const invite of open) {
+    await db.transaction(async (tx) => {
+      await tx
+        .insert(memberships)
+        .values({ workspaceId: invite.workspaceId, userId, role: invite.role })
+        .onConflictDoNothing();
+      await tx.update(invites).set({ acceptedAt: new Date() }).where(eq(invites.id, invite.id));
+      // Every member gets an Inbox in each workspace they join.
+      await ensureInbox(tx, invite.workspaceId, userId);
+    });
+    accepted += 1;
+  }
+  return accepted;
+}
+
+/** Identity lookup (global table, not tenant data). */
+export async function findUserByEmail(db: Db, email: string) {
+  const rows = await db
+    .select()
+    .from(users)
+    .where(eq(users.email, email.toLowerCase()))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+/** Resolve the caller's membership for the isolation gate. */
+export async function findMembership(db: Db, workspaceId: string, userId: string) {
+  const rows = await db
+    .select()
+    .from(memberships)
+    .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+/** All workspaces the user belongs to, with their role. */
+export async function workspacesForUser(db: Db, userId: string) {
+  return db
+    .select({
+      id: workspaces.id,
+      name: workspaces.name,
+      role: memberships.role,
+      joinedAt: memberships.joinedAt,
+    })
+    .from(memberships)
+    .innerJoin(workspaces, eq(memberships.workspaceId, workspaces.id))
+    .where(eq(memberships.userId, userId));
+}
+
+/**
+ * Create a workspace: creator becomes global_admin and gets an Inbox list
+ * (plan.md §5.3 / prompt).
+ */
+export async function createWorkspace(db: Db, name: string, creatorId: string) {
+  return db.transaction(async (tx) => {
+    const wsRows = await tx.insert(workspaces).values({ name, createdBy: creatorId }).returning();
+    const workspace = wsRows[0];
+    if (!workspace) throw new Error('workspace insert returned no row');
+    await tx.insert(memberships).values({
+      workspaceId: workspace.id,
+      userId: creatorId,
+      role: 'global_admin' satisfies Role,
+    });
+    await ensureInbox(tx, workspace.id, creatorId);
+    return workspace;
+  });
+}
+
+type TxOrDb = Pick<Db, 'insert'>;
+
+/** Idempotently create the user's Inbox list in a workspace. */
+export async function ensureInbox(db: TxOrDb, workspaceId: string, ownerUserId: string) {
+  await db
+    .insert(lists)
+    .values({ workspaceId, ownerUserId, name: INBOX_LIST_NAME, isInbox: true })
+    .onConflictDoNothing();
+}
