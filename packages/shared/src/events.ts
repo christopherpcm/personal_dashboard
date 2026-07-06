@@ -23,6 +23,7 @@ export const SSE_ENTITIES = [
   'list',
   'folder',
   'tag',
+  'filter',
   'task',
   'project',
   'sprint',

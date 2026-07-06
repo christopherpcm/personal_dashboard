@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { z, type ZodType } from 'zod';
 import type { ErrorCode, ErrorEnvelope } from '@flowtick/shared';
+import { DomainError } from '@flowtick/db';
 
 /** Throwable API error rendered as the `{error:{code,message}}` envelope. */
 export class ApiError extends Error {
@@ -22,6 +23,10 @@ export function envelope(code: ErrorCode, message: string): ErrorEnvelope {
 /** Global error handler: EVERY non-2xx response uses the envelope. */
 export function onError(err: Error, c: Context): Response {
   if (err instanceof ApiError) {
+    return c.json(envelope(err.code, err.message), err.status);
+  }
+  // Typed errors thrown by the packages/db repos (task domain).
+  if (err instanceof DomainError) {
     return c.json(envelope(err.code, err.message), err.status);
   }
   if (err instanceof z.ZodError) {

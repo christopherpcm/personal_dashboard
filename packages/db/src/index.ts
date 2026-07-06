@@ -10,5 +10,6 @@ export * from './scopedDb';
 export * from './bootstrap';
 export * from './events';
 export * from './jobs';
+export * from './tasks';
 export * from './seed';
 export { devSubForEmail } from './dev-identity';
