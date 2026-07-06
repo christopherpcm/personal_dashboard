@@ -1,0 +1,165 @@
+import { ArrowUpDown, Ellipsis, Lightbulb, PanelLeftClose } from 'lucide-react';
+import { isSameDay, isTomorrow, startOfDay } from 'date-fns';
+
+import { useLists, useProjects, useTasks } from '../../data/hooks';
+import type { List, Task, TaskView } from '../../data/types';
+import { QuickAdd } from './QuickAdd';
+import { TaskGroup } from './TaskGroup';
+import type { TaskGroupModel } from './TaskGroup';
+import { Watermark } from './Watermark';
+
+function isDone(t: Task) {
+  return t.status === 'done' || t.status === 'wontdo';
+}
+
+function byDue(a: Task, b: Task): number {
+  if (a.dueAt && b.dueAt) return a.dueAt.localeCompare(b.dueAt);
+  if (a.dueAt) return -1;
+  if (b.dueAt) return 1;
+  return a.sortOrder - b.sortOrder;
+}
+
+function groupTasks(tasks: Task[], view: TaskView): TaskGroupModel[] {
+  if (view.kind === 'trash') return [];
+  if (view.kind === 'completed') {
+    return [
+      {
+        id: 'completed',
+        label: 'Completed',
+        dimmed: true,
+        tasks: tasks
+          .filter(isDone)
+          .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '')),
+      },
+    ];
+  }
+
+  const now = new Date();
+  const open = tasks.filter((t) => !isDone(t)).sort(byDue);
+  const done = tasks
+    .filter(isDone)
+    .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''));
+
+  const overdue = open.filter((t) => t.dueAt && new Date(t.dueAt) < startOfDay(now));
+  const today = open.filter((t) => t.dueAt && isSameDay(new Date(t.dueAt), now));
+  const tomorrow = open.filter((t) => t.dueAt && isTomorrow(new Date(t.dueAt)));
+  const later = open.filter(
+    (t) =>
+      t.dueAt &&
+      new Date(t.dueAt) > startOfDay(now) &&
+      !isSameDay(new Date(t.dueAt), now) &&
+      !isTomorrow(new Date(t.dueAt)),
+  );
+  const noDate = open.filter((t) => !t.dueAt);
+
+  const groups: TaskGroupModel[] = [
+    { id: 'overdue', label: 'Overdue', tasks: overdue, postponable: true },
+    { id: 'today', label: 'Today', tasks: today },
+  ];
+  if (view.kind !== 'today') {
+    groups.push(
+      { id: 'tomorrow', label: 'Tomorrow', tasks: tomorrow },
+      { id: 'later', label: view.kind === 'next7' ? 'Next 7 Days' : 'Upcoming', tasks: later },
+    );
+  }
+  if (view.kind === 'inbox' || view.kind === 'list' || view.kind === 'project') {
+    groups.push(
+      { id: 'nodate', label: 'No Date', tasks: noDate },
+      { id: 'completed', label: 'Completed', tasks: done, dimmed: true },
+    );
+  }
+  return groups;
+}
+
+function viewTitle(view: TaskView, lists: List[], projectName?: string): string {
+  switch (view.kind) {
+    case 'today':
+      return 'Today';
+    case 'next7':
+      return 'Next 7 Days';
+    case 'inbox':
+      return 'Inbox';
+    case 'list':
+      return lists.find((l) => l.id === view.listId)?.name ?? 'List';
+    case 'project':
+      return projectName ?? 'Project';
+    case 'completed':
+      return 'Completed';
+    case 'trash':
+      return 'Trash';
+  }
+}
+
+function viewId(view: TaskView): string {
+  switch (view.kind) {
+    case 'list':
+      return `list:${view.listId}`;
+    case 'project':
+      return `project:${view.projectId}`;
+    default:
+      return view.kind;
+  }
+}
+
+/** Zone 3 — main content: header, quick-add, grouped task rows. */
+export function MainView({ view }: { view: TaskView }) {
+  const { data: tasks, isLoading } = useTasks(view);
+  const { data: lists } = useLists();
+  const { data: projects } = useProjects();
+
+  const allLists = lists ?? [];
+  const projectName =
+    view.kind === 'project' ? projects?.find((p) => p.id === view.projectId)?.name : undefined;
+  const title = viewTitle(view, allLists, projectName);
+  const groups = groupTasks(tasks ?? [], view);
+  const isEmpty = !isLoading && groups.every((g) => g.tasks.length === 0);
+
+  // Quick-add targets the current list, otherwise Inbox (matches TickTick).
+  const targetList =
+    view.kind === 'list'
+      ? (allLists.find((l) => l.id === view.listId) ?? null)
+      : (allLists.find((l) => l.isInbox) ?? null);
+  const showQuickAdd = view.kind !== 'completed' && view.kind !== 'trash';
+
+  return (
+    <main className="relative flex h-full min-w-0 flex-1 flex-col bg-canvas">
+      {/* header row */}
+      <header className="flex h-14 shrink-0 items-center gap-3 px-5">
+        <button className="text-muted hover:text-text" aria-label="Collapse sidebar">
+          <PanelLeftClose size={17} />
+        </button>
+        <h1 className="text-lg font-semibold text-text">{title}</h1>
+        <div className="ml-auto flex items-center gap-4 text-muted">
+          <button className="hover:text-text" aria-label="Suggested tasks">
+            <Lightbulb size={17} />
+          </button>
+          <button className="hover:text-text" aria-label="Sort">
+            <ArrowUpDown size={16} />
+          </button>
+          <button className="hover:text-text" aria-label="More options">
+            <Ellipsis size={18} />
+          </button>
+        </div>
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
+        {showQuickAdd && targetList && (
+          <QuickAdd targetListId={targetList.id} targetListName={targetList.name} />
+        )}
+
+        {groups.map((g) => (
+          <TaskGroup key={g.id} group={g} viewId={viewId(view)} lists={allLists} />
+        ))}
+
+        {isEmpty && (
+          <div className="flex h-64 flex-col items-center justify-center gap-3">
+            <Watermark />
+            <p className="text-sm text-faint">
+              {view.kind === 'trash' ? 'Trash is empty' : 'No tasks here yet'}
+            </p>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}

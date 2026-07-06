@@ -1,0 +1,91 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* §10.2 Exact color tokens (sampled from screenshots) — VERBATIM theme source */
+:root[data-theme='dark'] {
+  /* Surfaces — near-black, layered */
+  --rail-bg: #1b1b1b; /* icon rail (darkest) */
+  --sidebar-bg: #202020; /* list sidebar */
+  --bg: #191919; /* main content canvas */
+  --surface: #242424; /* popovers, cards, menus, detail panel */
+  --surface-hover: #2c2c2c; /* row/menu hover */
+  --selected: #2a2e37; /* selected row (bluish tint) */
+  --border: #303030; /* hairlines, dividers */
+
+  /* Text */
+  --text: #e8e8e8; /* primary */
+  --text-muted: #8a8a8a; /* secondary / meta */
+  --text-faint: #5c5c5c; /* disabled / watermark */
+
+  /* Accent — TickTick blue */
+  --accent: #4772fa; /* active date, OK/primary buttons, active nav, links, Postpone */
+  --accent-hover: #3a63e8;
+  --accent-soft: #23304f; /* subtle accent-tinted backgrounds */
+
+  /* Priority flags (exact TickTick) */
+  --p-high: #d9534f; /* red flag */
+  --p-med: #e8a33d; /* yellow/amber flag */
+  --p-low: #4772fa; /* blue flag */
+  --p-none: #8a8a8a; /* outline flag */
+
+  /* Status / semantic */
+  --overdue: #e5484d; /* overdue dates in red */
+  --success: #4caf83;
+  --warning: #e8a33d;
+  --danger: #d9534f;
+
+  --radius: 8px;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.45); /* popover shadow */
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family:
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    'Helvetica Neue',
+    Arial,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  font-size: 14px;
+}
+
+@keyframes slidein {
+  from {
+    transform: translateX(12px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+/* Thin dark scrollbars like TickTick */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #3a3a3a transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: #3a3a3a;
+  border-radius: 4px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
