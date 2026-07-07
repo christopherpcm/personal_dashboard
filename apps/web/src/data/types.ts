@@ -11,6 +11,8 @@ export interface Task {
   priority: Priority;
   /** ISO datetime; undefined = no due date */
   dueAt?: string;
+  /** ISO datetime; the start of a scheduled task (drives the timeline bars). */
+  startAt?: string;
   isAllDay: boolean;
   /** exactly one of listId | projectId is set */
   listId?: string;
@@ -94,11 +96,12 @@ export interface Filter {
   rules: FilterRules;
 }
 
-/** Smart-list style views the sidebar exposes. */
+/** Smart-list style views the sidebar exposes (+ 'all': every active task). */
 export type TaskView =
   | { kind: 'today' }
   | { kind: 'next7' }
   | { kind: 'inbox' }
+  | { kind: 'all' }
   | { kind: 'list'; listId: string }
   | { kind: 'project'; projectId: string }
   | { kind: 'tag'; tagId: string }

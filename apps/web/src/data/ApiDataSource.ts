@@ -55,6 +55,7 @@ interface WireTask {
   status: Task['status'];
   priority: Task['priority'];
   dueAt: string | null;
+  startAt: string | null;
   isAllDay: boolean;
   listId: string | null;
   projectId: string | null;
@@ -123,6 +124,7 @@ function mapTask(w: WireTask): Task {
     status: w.status,
     priority: w.priority,
     dueAt: opt(w.dueAt),
+    startAt: opt(w.startAt),
     isAllDay: w.isAllDay,
     listId: opt(w.listId),
     projectId: opt(w.projectId),
@@ -190,6 +192,17 @@ export class ApiDataSource implements TaskDataSource {
     const res = await apiFetch<{ tasks: WireTask[] }>(`/v1/tasks?${params.toString()}`);
     const tasks = res.tasks.map(mapTask);
     return view.kind === 'project' ? tasks.filter((t) => t.projectId === view.projectId) : tasks;
+  }
+
+  async getTasksInRange(fromIso: string, toIso: string): Promise<Task[]> {
+    const params = new URLSearchParams({
+      view: 'range',
+      from: fromIso,
+      to: toIso,
+      tz: browserTz(),
+    });
+    const res = await apiFetch<{ tasks: WireTask[] }>(`/v1/tasks?${params.toString()}`);
+    return res.tasks.map(mapTask);
   }
 
   async getTask(id: string): Promise<Task | undefined> {
