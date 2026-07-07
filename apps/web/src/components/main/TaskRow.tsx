@@ -41,6 +41,7 @@ export function TaskRow({
 }) {
   const selectedTaskId = useUiStore((s) => s.selectedTaskId);
   const selectTask = useUiStore((s) => s.selectTask);
+  const hideDetails = useUiStore((s) => s.hideDetails);
   const toggle = useToggleComplete();
   const restore = useRestoreTask();
 
@@ -94,8 +95,13 @@ export function TaskRow({
       </span>
 
       <span className="flex shrink-0 items-center gap-2 text-xs">
-        {listName && <span className={done ? 'text-faint' : 'text-muted'}>{listName}</span>}
-        {task.dueAt && <span className={dueClass(task)}>{formatDue(task.dueAt)}</span>}
+        {/* "Hide Details" (view menu §10.4) suppresses the row meta */}
+        {!hideDetails && listName && (
+          <span className={done ? 'text-faint' : 'text-muted'}>{listName}</span>
+        )}
+        {!hideDetails && task.dueAt && (
+          <span className={dueClass(task)}>{formatDue(task.dueAt)}</span>
+        )}
         {trashMode && (
           <button
             aria-label="Restore task"

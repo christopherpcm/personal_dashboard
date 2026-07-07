@@ -1,8 +1,20 @@
-import { ArrowUpDown, Ellipsis, Lightbulb, PanelLeftClose } from 'lucide-react';
+import { Lightbulb, PanelLeftClose } from 'lucide-react';
 import { isSameDay, isTomorrow, startOfDay } from 'date-fns';
+import { useMemo } from 'react';
 
 import { useFilters, useLists, useProjects, useTags, useTasks } from '../../data/hooks';
 import type { Filter, List, Tag, Task, TaskView } from '../../data/types';
+import { CalendarView } from '../../features/views/CalendarView';
+import { KanbanView } from '../../features/views/KanbanView';
+import { MatrixView } from '../../features/views/MatrixView';
+import { TimelineView } from '../../features/views/TimelineView';
+import { SortControl, ViewMenu } from '../../features/views/ViewControls';
+import {
+  sortTasks,
+  supportsViewModes,
+  viewIdOf,
+} from '../../features/views/taskViewHelpers';
+import { useUiStore } from '../../store/uiStore';
 import { QuickAdd } from './QuickAdd';
 import { TaskGroup } from './TaskGroup';
 import type { TaskGroupModel } from './TaskGroup';
@@ -108,6 +120,8 @@ function viewTitle(
       return 'Next 7 Days';
     case 'inbox':
       return 'Inbox';
+    case 'all':
+      return 'All Tasks';
     case 'list':
       return lists.find((l) => l.id === view.listId)?.name ?? 'List';
     case 'project':
@@ -123,34 +137,51 @@ function viewTitle(
   }
 }
 
-function viewId(view: TaskView): string {
-  switch (view.kind) {
-    case 'list':
-      return `list:${view.listId}`;
-    case 'project':
-      return `project:${view.projectId}`;
-    case 'tag':
-      return `tag:${view.tagId}`;
-    case 'filter':
-      return `filter:${view.filterId}`;
-    default:
-      return view.kind;
-  }
+/** One entry per task id (recurring views duplicate ids per occurrence). */
+function uniqueTasks(tasks: Task[]): Task[] {
+  const seen = new Set<string>();
+  return tasks.filter((t) => {
+    if (seen.has(t.id)) return false;
+    seen.add(t.id);
+    return true;
+  });
 }
 
-/** Zone 3 — main content: header, quick-add, grouped task rows. */
+/** Zone 3 — main content: header, quick-add, and the active view mode. */
 export function MainView({ view }: { view: TaskView }) {
   const { data: tasks, isLoading } = useTasks(view);
   const { data: lists } = useLists();
   const { data: tags } = useTags();
   const { data: filters } = useFilters();
   const { data: projects } = useProjects();
+  const selectTask = useUiStore((s) => s.selectTask);
+
+  const viewId = viewIdOf(view);
+  const switchable = supportsViewModes(view);
+  const mode = useUiStore((s) => (switchable ? (s.viewModes[viewId] ?? 'list') : 'list'));
+  const sortMode = useUiStore((s) => s.sortModes[viewId] ?? 'default');
+  const hideCompleted = useUiStore((s) => !!s.hideCompleted[viewId]);
 
   const allLists = lists ?? [];
   const projectName =
     view.kind === 'project' ? projects?.find((p) => p.id === view.projectId)?.name : undefined;
   const title = viewTitle(view, allLists, tags ?? [], filters ?? [], projectName);
-  const groups = groupTasks(tasks ?? [], view);
+
+  const visibleTasks = useMemo(() => {
+    let list = tasks ?? [];
+    if (hideCompleted && view.kind !== 'completed' && view.kind !== 'trash') {
+      list = list.filter((t) => !isDone(t));
+    }
+    return list;
+  }, [tasks, hideCompleted, view.kind]);
+
+  const groups = useMemo(() => {
+    const raw = groupTasks(visibleTasks, view);
+    if (sortMode === 'default') return raw;
+    // Explicit sort replaces manual order → drag-to-reorder is off.
+    return raw.map((g) => ({ ...g, sortable: false, tasks: sortTasks(g.tasks, sortMode) }));
+  }, [visibleTasks, view, sortMode]);
+
   const isEmpty = !isLoading && groups.every((g) => g.tasks.length === 0);
 
   // Quick-add targets the current list, otherwise Inbox (matches TickTick).
@@ -158,9 +189,11 @@ export function MainView({ view }: { view: TaskView }) {
     view.kind === 'list'
       ? (allLists.find((l) => l.id === view.listId) ?? null)
       : (allLists.find((l) => l.isInbox) ?? null);
-  const showQuickAdd = view.kind !== 'completed' && view.kind !== 'trash';
+  const showQuickAdd = view.kind !== 'completed' && view.kind !== 'trash' && mode === 'list';
   // Adding from a tag view pre-applies that tag (TickTick behavior).
   const defaultTagIds = view.kind === 'tag' ? [view.tagId] : [];
+
+  const boardTasks = useMemo(() => uniqueTasks(visibleTasks), [visibleTasks]);
 
   return (
     <main className="relative flex h-full min-w-0 flex-1 flex-col bg-canvas">
@@ -174,37 +207,44 @@ export function MainView({ view }: { view: TaskView }) {
           <button className="hover:text-text" aria-label="Suggested tasks">
             <Lightbulb size={17} />
           </button>
-          <button className="hover:text-text" aria-label="Sort">
-            <ArrowUpDown size={16} />
-          </button>
-          <button className="hover:text-text" aria-label="More options">
-            <Ellipsis size={18} />
-          </button>
+          {switchable && <SortControl viewId={viewId} />}
+          {switchable && <ViewMenu viewId={viewId} />}
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
-        {showQuickAdd && targetList && (
-          <QuickAdd
-            targetListId={targetList.id}
-            targetListName={targetList.name}
-            defaultTagIds={defaultTagIds}
-          />
-        )}
+      {mode === 'list' ? (
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
+          {showQuickAdd && targetList && (
+            <QuickAdd
+              targetListId={targetList.id}
+              targetListName={targetList.name}
+              defaultTagIds={defaultTagIds}
+            />
+          )}
 
-        {groups.map((g) => (
-          <TaskGroup key={g.id} group={g} viewId={viewId(view)} lists={allLists} />
-        ))}
+          {groups.map((g) => (
+            <TaskGroup key={g.id} group={g} viewId={viewId} lists={allLists} />
+          ))}
 
-        {isEmpty && (
-          <div className="flex h-64 flex-col items-center justify-center gap-3">
-            <Watermark />
-            <p className="text-sm text-faint">
-              {view.kind === 'trash' ? 'Trash is empty' : 'No tasks here yet'}
-            </p>
-          </div>
-        )}
-      </div>
+          {isEmpty && (
+            <div className="flex h-64 flex-col items-center justify-center gap-3">
+              <Watermark />
+              <p className="text-sm text-faint">
+                {view.kind === 'trash' ? 'Trash is empty' : 'No tasks here yet'}
+              </p>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col px-5 pb-4">
+          {mode === 'kanban' && (
+            <KanbanView tasks={boardTasks} lists={allLists} onOpenTask={selectTask} />
+          )}
+          {mode === 'calendar' && <CalendarView lists={allLists} onOpenTask={selectTask} />}
+          {mode === 'timeline' && <TimelineView lists={allLists} onOpenTask={selectTask} />}
+          {mode === 'matrix' && <MatrixView tasks={boardTasks} onOpenTask={selectTask} />}
+        </div>
+      )}
     </main>
   );
 }
