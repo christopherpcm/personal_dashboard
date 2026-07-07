@@ -97,7 +97,18 @@ async function main() {
   }
 
   console.log('[dev] migrating + seeding (idempotent)…');
-  await runOnce('seed', ['--filter', '@flowtick/db', 'run', 'seed']);
+  // Postgres accepts TCP during crash recovery but rejects logins (57P03),
+  // so a port check alone isn't "ready" — retry the seed a few times.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await runOnce('seed', ['--filter', '@flowtick/db', 'run', 'seed']);
+      break;
+    } catch (err) {
+      if (attempt >= 5) throw err;
+      console.log(`[dev] seed failed (attempt ${attempt}/5), retrying in 2s…`);
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
 
   console.log('[dev] starting API (tsx watch)…');
   run('api', ['--filter', '@flowtick/api', 'run', 'dev'], { critical: true });
