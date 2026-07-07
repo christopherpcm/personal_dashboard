@@ -47,6 +47,21 @@ const MATRIX: Record<PermissionAction, Record<Role, boolean | ResourceContext>> 
     project_admin: { isProjectMember: true },
     global_admin: true,
   },
+  'task.createInProject': {
+    member: { isProjectMember: true },
+    project_admin: { isProjectMember: true },
+    global_admin: true,
+  },
+  'task.editInProject': {
+    member: { isAssignee: true },
+    project_admin: { isProjectLead: true },
+    global_admin: true,
+  },
+  'task.dependencies.manage': {
+    member: { isProjectMember: true },
+    project_admin: { isProjectMember: true },
+    global_admin: true,
+  },
 
   'personal.manage': {
     member: { isOwner: true },

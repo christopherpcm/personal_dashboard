@@ -1,0 +1,239 @@
+/**
+ * /v1/projects CRUD + member management (plan.md §7.1, §11).
+ *
+ * - create: project_admin | global_admin
+ * - edit / members: lead | global_admin
+ * - delete: lead | global_admin
+ * - view: project members (+ global_admin)
+ */
+import { Hono } from 'hono';
+import {
+  addProjectMemberInput,
+  createProjectInput,
+  updateProjectInput,
+  type ProjectMemberWire,
+} from '@flowtick/shared';
+import { publishEvent } from '@flowtick/db';
+import { ApiError, parseBody } from '../../errors';
+import { requirePermission } from '../../middleware/workspace';
+import type { AppDeps, AppEnv } from '../../types';
+import { loadProject, pscope, requireCan } from './context';
+
+function isUniqueViolation(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    (err as { code?: string }).code === '23505'
+  );
+}
+
+export function projectCrudRoutes(deps: AppDeps): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+
+  // GET /v1/projects — projects the caller can see
+  app.get('/projects', async (c) => {
+    const scope = pscope(deps, c);
+    const projects =
+      c.get('role') === 'global_admin'
+        ? await scope.projects.all()
+        : await scope.projects.forUser(c.get('user').id);
+    return c.json({ projects });
+  });
+
+  // POST /v1/projects — project_admin | global_admin
+  app.post('/projects', requirePermission('project.create'), async (c) => {
+    const scope = pscope(deps, c);
+    const user = c.get('user');
+    const input = await parseBody(c, createProjectInput);
+
+    const leadUserId = input.leadUserId ?? user.id;
+    if (leadUserId !== user.id && !(await scope.members.isWorkspaceMember(leadUserId))) {
+      throw new ApiError(404, 'not_found', 'Lead is not a member of this workspace');
+    }
+    if (await scope.projects.keyExists(input.key)) {
+      throw new ApiError(409, 'conflict', `Project key "${input.key}" is already in use`);
+    }
+
+    let project;
+    try {
+      project = await scope.projects.create(
+        {
+          name: input.name,
+          key: input.key,
+          description: input.description,
+          color: input.color,
+          leadUserId,
+        },
+        [leadUserId, user.id], // lead + creator start as members
+      );
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        throw new ApiError(409, 'conflict', `Project key "${input.key}" is already in use`);
+      }
+      throw err;
+    }
+
+    await scope.activity.add({
+      entityType: 'project',
+      entityId: project.id,
+      actorId: user.id,
+      action: 'project.created',
+      meta: { projectId: project.id, name: project.name, key: project.key },
+    });
+    await publishEvent(deps.sql, c.get('workspaceId'), {
+      type: 'project.created',
+      entity: 'project',
+      entityId: project.id,
+    });
+    return c.json({ project }, 201);
+  });
+
+  // GET /v1/projects/:id — project + members (visible to viewers)
+  app.get('/projects/:id', async (c) => {
+    const ctx = await loadProject(deps, c, c.req.param('id'));
+    const members = await ctx.scope.members.ofProject(ctx.project.id);
+    const wire: ProjectMemberWire[] = members.map((m) => ({
+      ...m,
+      isLead: m.userId === ctx.project.leadUserId,
+    }));
+    return c.json({ project: ctx.project, members: wire });
+  });
+
+  // PATCH /v1/projects/:id — lead | global_admin
+  app.patch('/projects/:id', async (c) => {
+    const ctx = await loadProject(deps, c, c.req.param('id'));
+    requireCan(c, 'project.edit', ctx.resource());
+    const input = await parseBody(c, updateProjectInput);
+
+    if (input.key !== undefined && (await ctx.scope.projects.keyExists(input.key, ctx.project.id))) {
+      throw new ApiError(409, 'conflict', `Project key "${input.key}" is already in use`);
+    }
+    if (input.leadUserId !== undefined && input.leadUserId !== ctx.project.leadUserId) {
+      if (!(await ctx.scope.members.isWorkspaceMember(input.leadUserId))) {
+        throw new ApiError(404, 'not_found', 'Lead is not a member of this workspace');
+      }
+      // the new lead must be a project member; add them if needed
+      await ctx.scope.members.add(ctx.project.id, input.leadUserId);
+    }
+
+    const project = await ctx.scope.projects.update(ctx.project.id, input);
+    if (!project) throw new ApiError(404, 'not_found', 'Project not found');
+
+    await ctx.scope.activity.add({
+      entityType: 'project',
+      entityId: project.id,
+      actorId: c.get('user').id,
+      action: 'project.updated',
+      meta: { projectId: project.id, changed: Object.keys(input) },
+    });
+    await publishEvent(deps.sql, c.get('workspaceId'), {
+      type: 'project.updated',
+      entity: 'project',
+      entityId: project.id,
+    });
+    return c.json({ project });
+  });
+
+  // DELETE /v1/projects/:id — lead | global_admin (soft delete)
+  app.delete('/projects/:id', async (c) => {
+    const ctx = await loadProject(deps, c, c.req.param('id'));
+    requireCan(c, 'project.delete', ctx.resource());
+    await ctx.scope.projects.softDelete(ctx.project.id);
+    await ctx.scope.activity.add({
+      entityType: 'project',
+      entityId: ctx.project.id,
+      actorId: c.get('user').id,
+      action: 'project.deleted',
+      meta: { projectId: ctx.project.id, name: ctx.project.name },
+    });
+    await publishEvent(deps.sql, c.get('workspaceId'), {
+      type: 'project.deleted',
+      entity: 'project',
+      entityId: ctx.project.id,
+    });
+    return c.body(null, 204);
+  });
+
+  // GET /v1/projects/:id/members
+  app.get('/projects/:id/members', async (c) => {
+    const ctx = await loadProject(deps, c, c.req.param('id'));
+    const members = await ctx.scope.members.ofProject(ctx.project.id);
+    const wire: ProjectMemberWire[] = members.map((m) => ({
+      ...m,
+      isLead: m.userId === ctx.project.leadUserId,
+    }));
+    return c.json({ members: wire });
+  });
+
+  // GET /v1/projects/:id/members/candidates — workspace members not yet in
+  // the project (for the add-member picker; lead | global_admin)
+  app.get('/projects/:id/members/candidates', async (c) => {
+    const ctx = await loadProject(deps, c, c.req.param('id'));
+    requireCan(c, 'project.members.manage', ctx.resource());
+    const [wsMembers, current] = await Promise.all([
+      ctx.scope.members.workspaceMembers(),
+      ctx.scope.members.ofProject(ctx.project.id),
+    ]);
+    const inProject = new Set(current.map((m) => m.userId));
+    const candidates = wsMembers
+      .filter((m) => !inProject.has(m.userId))
+      .map(({ userId, email, displayName }) => ({ userId, email, displayName }));
+    return c.json({ candidates });
+  });
+
+  // POST /v1/projects/:id/members — lead | global_admin
+  app.post('/projects/:id/members', async (c) => {
+    const ctx = await loadProject(deps, c, c.req.param('id'));
+    requireCan(c, 'project.members.manage', ctx.resource());
+    const input = await parseBody(c, addProjectMemberInput);
+    if (!(await ctx.scope.members.isWorkspaceMember(input.userId))) {
+      throw new ApiError(404, 'not_found', 'No such member in this workspace');
+    }
+    const added = await ctx.scope.members.add(ctx.project.id, input.userId);
+    if (added) {
+      await ctx.scope.activity.add({
+        entityType: 'project',
+        entityId: ctx.project.id,
+        actorId: c.get('user').id,
+        action: 'project.member_added',
+        meta: { projectId: ctx.project.id, userId: input.userId },
+      });
+      await publishEvent(deps.sql, c.get('workspaceId'), {
+        type: 'project.updated',
+        entity: 'project',
+        entityId: ctx.project.id,
+      });
+    }
+    return c.json({ member: { projectId: ctx.project.id, userId: input.userId } }, added ? 201 : 200);
+  });
+
+  // DELETE /v1/projects/:id/members/:uid — lead | global_admin
+  app.delete('/projects/:id/members/:uid', async (c) => {
+    const ctx = await loadProject(deps, c, c.req.param('id'));
+    requireCan(c, 'project.members.manage', ctx.resource());
+    const targetId = c.req.param('uid');
+    if (targetId === ctx.project.leadUserId) {
+      throw new ApiError(409, 'conflict', 'Change the project lead before removing them');
+    }
+    const removed = await ctx.scope.members.remove(ctx.project.id, targetId);
+    if (!removed) {
+      throw new ApiError(404, 'not_found', 'Not a member of this project');
+    }
+    await ctx.scope.activity.add({
+      entityType: 'project',
+      entityId: ctx.project.id,
+      actorId: c.get('user').id,
+      action: 'project.member_removed',
+      meta: { projectId: ctx.project.id, userId: targetId },
+    });
+    await publishEvent(deps.sql, c.get('workspaceId'), {
+      type: 'project.updated',
+      entity: 'project',
+      entityId: ctx.project.id,
+    });
+    return c.body(null, 204);
+  });
+
+  return app;
+}

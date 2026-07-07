@@ -7,6 +7,7 @@ import { LoginPage } from './auth/LoginPage';
 import { AppShell } from './components/layout/AppShell';
 import { FocusPage } from './features/focus/FocusPage';
 import { HabitsPage } from './features/habits/HabitsPage';
+import { ProjectPage } from './features/projects/components/ProjectPage';
 
 export function App() {
   const { status, needsWorkspace } = useAuth();
@@ -35,7 +36,7 @@ export function App() {
           <Route path="/list/:listId" element={<AppShell viewKind="list" />} />
           <Route path="/tag/:tagId" element={<AppShell viewKind="tag" />} />
           <Route path="/filter/:filterId" element={<AppShell viewKind="filter" />} />
-          <Route path="/project/:projectId" element={<AppShell viewKind="project" />} />
+          <Route path="/project/:projectId" element={<ProjectPage />} />
           <Route path="/completed" element={<AppShell viewKind="completed" />} />
           <Route path="/trash" element={<AppShell viewKind="trash" />} />
           <Route path="/habits" element={<HabitsPage />} />

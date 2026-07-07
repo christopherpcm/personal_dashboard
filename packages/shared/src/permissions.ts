@@ -20,6 +20,8 @@ export interface ResourceContext {
   isProjectMember?: boolean;
   /** Caller is the assignee of the task in question. */
   isAssignee?: boolean;
+  /** Caller created the task in question. */
+  isCreator?: boolean;
 }
 
 export const PERMISSION_ACTIONS = [
@@ -41,6 +43,9 @@ export const PERMISSION_ACTIONS = [
   'task.assign',
   'task.updateAssigned',
   'task.comment',
+  'task.createInProject',
+  'task.editInProject',
+  'task.dependencies.manage',
   // Personal data (lists, tags, habits, filters, focus, personal tasks).
   // NOTE: even global_admin does NOT see/manage other users' personal data.
   'personal.manage',
@@ -54,6 +59,7 @@ const owner = (r: ResourceContext) => r.isOwner === true;
 const lead = (r: ResourceContext) => r.isProjectLead === true;
 const projectMember = (r: ResourceContext) => r.isProjectMember === true;
 const assignee = (r: ResourceContext) => r.isAssignee === true;
+const creator = (r: ResourceContext) => r.isCreator === true;
 
 /**
  * The permission map: action -> role -> rule.
@@ -87,6 +93,25 @@ const PERMISSIONS: Record<PermissionAction, Record<Role, Rule>> = {
     global_admin: true,
   },
   'task.comment': { member: projectMember, project_admin: projectMember, global_admin: true },
+  // Any project member may add tasks to the project backlog/board.
+  'task.createInProject': {
+    member: projectMember,
+    project_admin: projectMember,
+    global_admin: true,
+  },
+  // Editing/moving a project task (board drag, field edits): the assignee,
+  // the task's creator, the project lead, or a global admin.
+  'task.editInProject': {
+    member: (r) => assignee(r) || creator(r),
+    project_admin: (r) => assignee(r) || creator(r) || lead(r),
+    global_admin: true,
+  },
+  // Timeline dependency connectors are informational — any project member.
+  'task.dependencies.manage': {
+    member: projectMember,
+    project_admin: projectMember,
+    global_admin: true,
+  },
 
   'personal.manage': { member: owner, project_admin: owner, global_admin: owner },
 };
