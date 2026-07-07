@@ -6,6 +6,7 @@ import { bootstrapRoutes } from './routes/bootstrap';
 import { devLoginRoutes } from './routes/devLogin';
 import { eventStreamRoute, eventTicketRoutes } from './routes/events';
 import { listRoutes } from './routes/lists';
+import { notifyRoutes } from './routes/notify';
 import { phase5Routes } from './routes/phase5';
 import { projectRoutes } from './routes/projects';
 import { taskDomainRoutes } from './routes/taskDomain';
@@ -62,6 +63,7 @@ export function createApp(deps: AppDeps): Hono<import('./types').AppEnv> {
   v1.route('/', phase5Routes(deps));
   v1.route('/', taskDomainRoutes(deps));
   v1.route('/', projectRoutes(deps));
+  v1.route('/', notifyRoutes(deps));
   v1.route('/', eventTicketRoutes(deps));
   app.route('/v1', v1);
 

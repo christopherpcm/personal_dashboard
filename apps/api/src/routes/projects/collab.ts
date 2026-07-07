@@ -25,7 +25,7 @@ import {
   type ProjectRequestCtx,
 } from './context';
 
-interface VisibleTask {
+export interface VisibleTask {
   task: TaskRow;
   /** Set when the task lives in a project (null for personal-list tasks). */
   projectCtx: ProjectRequestCtx | null;
@@ -34,8 +34,9 @@ interface VisibleTask {
 /**
  * Load a task the caller is allowed to SEE; anything else is a 404.
  * Project tasks -> project visibility; personal tasks -> owner only.
+ * Exported for reuse by the reminders routes (same visibility rule).
  */
-async function loadVisibleTask(
+export async function loadVisibleTask(
   deps: Pick<AppDeps, 'db'>,
   c: AppContext,
   taskId: string,
@@ -128,7 +129,21 @@ export function collabRoutes(deps: AppDeps): Hono<AppEnv> {
       entity: 'comment',
       entityId: comment.id,
     });
-    return c.json({ comment }, 201);
+    // Seam fix: match the GET list shape (authorName/authorEmail included).
+    return c.json(
+      {
+        comment: {
+          id: comment.id,
+          taskId: comment.taskId,
+          authorId: comment.authorId,
+          authorName: user.displayName,
+          authorEmail: user.email,
+          bodyMd: comment.bodyMd,
+          createdAt: comment.createdAt,
+        },
+      },
+      201,
+    );
   });
 
   // GET /v1/projects/:id/activity?limit=&before=
