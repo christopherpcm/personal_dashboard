@@ -1,0 +1,211 @@
+/**
+ * Backlog (plan.md §7.3): project tasks with no sprint. Create-task input
+ * (project-scoped POST /v1/projects/:id/tasks), add-to-sprint, and inline
+ * assignee + estimate-points editing. Row actions are gated per-task by
+ * canEditTask / canAssign / canManageSprint (backend is authoritative).
+ */
+import { CornerDownLeft, Plus } from 'lucide-react';
+import { useState } from 'react';
+
+import { ApiError } from '../../../lib/api/client';
+import {
+  useAssignProjectTask,
+  useCreateProjectTask,
+  useSetTaskSprint,
+  useUpdateProjectTask,
+} from '../hooks';
+import type { ProjectPermCtx, TaskPermCtx } from '../permissions';
+import { canAssign, canCreateTask, canEditTask, canManageSprint } from '../permissions';
+import type { ApiSprint, ProjectMember, ProjectTask } from '../types';
+import { AssigneePicker } from './AssigneePicker';
+import { PointsEditor } from './PointsEditor';
+import { PriorityRing } from './ui';
+
+function AddToSprint({
+  projectId,
+  taskId,
+  sprints,
+  disabled,
+}: {
+  projectId: string;
+  taskId: string;
+  sprints: ApiSprint[];
+  disabled: boolean;
+}) {
+  const setSprint = useSetTaskSprint(projectId);
+  const targets = sprints.filter((s) => s.status !== 'completed');
+  if (targets.length === 0) return null;
+  return (
+    <select
+      aria-label="Add to sprint"
+      disabled={disabled || setSprint.isPending}
+      defaultValue=""
+      onChange={(e) => {
+        const sprintId = e.target.value;
+        if (sprintId) setSprint.mutate({ taskId, sprintId });
+        e.currentTarget.value = '';
+      }}
+      className="rounded border border-border bg-canvas px-1.5 py-1 text-xs text-muted outline-none focus:border-accent disabled:opacity-50"
+    >
+      <option value="" disabled>
+        + Sprint
+      </option>
+      {targets.map((s) => (
+        <option key={s.id} value={s.id}>
+          {s.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function BacklogRow({
+  projectId,
+  task,
+  members,
+  sprints,
+  perm,
+  onOpen,
+}: {
+  projectId: string;
+  task: ProjectTask;
+  members: ProjectMember[];
+  sprints: ApiSprint[];
+  perm: ProjectPermCtx & { userId?: string };
+  onOpen: (id: string) => void;
+}) {
+  const assign = useAssignProjectTask(projectId);
+  const update = useUpdateProjectTask(projectId);
+
+  return (
+    <div className="group flex h-10 items-center gap-3 rounded px-2.5 hover:bg-surface-hover">
+      <PriorityRing priority={task.priority} />
+      <button
+        onClick={() => onOpen(task.id)}
+        className="min-w-0 flex-1 truncate text-left text-[14px] text-text"
+      >
+        {task.title}
+      </button>
+      <div className="flex shrink-0 items-center gap-2 opacity-80 group-hover:opacity-100">
+        {canManageSprint(perm) && (
+          <AddToSprint
+            projectId={projectId}
+            taskId={task.id}
+            sprints={sprints}
+            disabled={false}
+          />
+        )}
+        <PointsEditor
+          value={task.estimatePoints}
+          disabled={!canEditTaskRow(perm, task)}
+          onChange={(points) => update.mutate({ taskId: task.id, patch: { estimatePoints: points } })}
+        />
+        <AssigneePicker
+          members={members}
+          assigneeId={task.assigneeId}
+          disabled={!canAssign(perm)}
+          onChange={(id) => assign.mutate({ taskId: task.id, assigneeId: id })}
+          size={22}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Per-row edit check needs the caller's user id, carried on `perm` via a hack-free path. */
+function canEditTaskRow(perm: ProjectPermCtx & { userId?: string }, task: ProjectTask): boolean {
+  const ctx: TaskPermCtx = {
+    role: perm.role,
+    isLead: perm.isLead,
+    isMember: perm.isMember,
+    isAssignee: perm.userId != null && task.assigneeId === perm.userId,
+    isCreator: perm.userId != null && task.createdBy === perm.userId,
+  };
+  return canEditTask(ctx);
+}
+
+export function Backlog({
+  projectId,
+  tasks,
+  members,
+  sprints,
+  perm,
+  onOpenTask,
+}: {
+  projectId: string;
+  tasks: ProjectTask[];
+  members: ProjectMember[];
+  sprints: ApiSprint[];
+  perm: ProjectPermCtx & { userId?: string };
+  onOpenTask: (id: string) => void;
+}) {
+  const create = useCreateProjectTask(projectId);
+  const [title, setTitle] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const mayCreate = canCreateTask(perm);
+
+  const submit = () => {
+    const t = title.trim();
+    if (!t || create.isPending) return;
+    setError(null);
+    create.mutate(
+      { title: t },
+      {
+        onSuccess: () => setTitle(''),
+        onError: (err) =>
+          setError(err instanceof ApiError ? err.message : 'Could not create task'),
+      },
+    );
+  };
+
+  const sorted = [...tasks].sort((a, b) => a.sortOrder - b.sortOrder);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {mayCreate && (
+        <div className="mb-2 flex items-center gap-2 rounded-md border border-border bg-canvas px-2.5">
+          <Plus size={15} className="text-muted" />
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') submit();
+            }}
+            placeholder="Add a task to the backlog"
+            className="h-10 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-faint"
+          />
+          {title.trim() && (
+            <button
+              onClick={submit}
+              aria-label="Add task"
+              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-accent"
+            >
+              <CornerDownLeft size={13} />
+            </button>
+          )}
+        </div>
+      )}
+      {error && <p className="mb-2 text-xs text-danger">{error}</p>}
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {sorted.length === 0 ? (
+          <div className="flex h-40 items-center justify-center text-sm text-faint">
+            No backlog tasks. {mayCreate ? 'Add one above.' : ''}
+          </div>
+        ) : (
+          sorted.map((task) => (
+            <BacklogRow
+              key={task.id}
+              projectId={projectId}
+              task={task}
+              members={members}
+              sprints={sprints}
+              perm={perm}
+              onOpen={onOpenTask}
+            />
+          ))
+        )}
+      </div>
+    </div>
+  );
+}

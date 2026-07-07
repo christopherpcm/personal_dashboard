@@ -56,7 +56,14 @@ export function useWorkspaceRole(): string | undefined {
 }
 
 export function useProjectList() {
-  return useQuery({ queryKey: projectKeys.list, queryFn: pApi.listProjects });
+  // Gate on an active workspace so we never fire a header-less /v1/projects
+  // that 400s before the workspace store hydrates.
+  const workspaceReady = useWorkspaceStore((s) => s.activeWorkspaceId !== null);
+  return useQuery({
+    queryKey: projectKeys.list,
+    queryFn: pApi.listProjects,
+    enabled: workspaceReady,
+  });
 }
 
 export function useProject(id: string) {

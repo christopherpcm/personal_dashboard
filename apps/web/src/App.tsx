@@ -5,6 +5,7 @@ import { useAuth } from './auth/AuthContext';
 import { CreateWorkspaceCard } from './auth/CreateWorkspaceCard';
 import { LoginPage } from './auth/LoginPage';
 import { AppShell } from './components/layout/AppShell';
+import { ProjectPage } from './features/projects/components/ProjectPage';
 
 export function App() {
   const { status, needsWorkspace } = useAuth();
@@ -31,7 +32,7 @@ export function App() {
           <Route path="/next7" element={<AppShell viewKind="next7" />} />
           <Route path="/inbox" element={<AppShell viewKind="inbox" />} />
           <Route path="/list/:listId" element={<AppShell viewKind="list" />} />
-          <Route path="/project/:projectId" element={<AppShell viewKind="project" />} />
+          <Route path="/project/:projectId" element={<ProjectPage />} />
           <Route path="/completed" element={<AppShell viewKind="completed" />} />
           <Route path="/trash" element={<AppShell viewKind="trash" />} />
           <Route path="*" element={<Navigate to="/today" replace />} />

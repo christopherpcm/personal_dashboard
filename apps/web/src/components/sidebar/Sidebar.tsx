@@ -10,7 +10,8 @@ import {
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 
-import { useLists, useProjects, useSidebarCounts } from '../../data/hooks';
+import { useLists, useSidebarCounts } from '../../data/hooks';
+import { SidebarProjects } from '../../features/projects/components/SidebarProjects';
 import { useWorkspaceStore } from '../../store/workspaceStore';
 
 function Row({
@@ -62,7 +63,6 @@ function EmptyHint({ text }: { text: string }) {
 /** Zone 2 — list sidebar (~280px). */
 export function Sidebar() {
   const { data: lists } = useLists();
-  const { data: projects } = useProjects();
   const { data: counts } = useSidebarCounts();
   const workspaces = useWorkspaceStore((s) => s.workspaces);
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
@@ -110,18 +110,8 @@ export function Sidebar() {
           />
         ))}
 
-        {/* Projects — our addition, below Lists */}
-        <SectionHeader label="Projects" />
-        {(projects ?? []).map((p) => (
-          <Row
-            key={p.id}
-            to={`/project/${p.id}`}
-            icon={<ListIcon size={17} />}
-            label={p.name}
-            colorDot={p.color}
-            count={counts?.perProject[p.id] ?? 0}
-          />
-        ))}
+        {/* Projects — real /v1/projects list + create dialog (own component) */}
+        <SidebarProjects />
 
         {/* Filters */}
         <SectionHeader label="Filters" />
