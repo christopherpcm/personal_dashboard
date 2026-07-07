@@ -14,7 +14,14 @@
  * All expansion is done in UTC on the stored instants. (Floating/fixed-zone
  * display nuances are a frontend concern; see plan.md §4 date convention.)
  */
-import { RRule } from 'rrule';
+import * as rrulePkg from 'rrule';
+import type { RRule as RRuleClass } from 'rrule';
+
+// rrule ships a CJS `main` without an `exports` map. Under Node ESM (tsx dev
+// server, seed CLI) its named exports are not statically analyzable, so the
+// class arrives on the namespace `default`; bundlers/vitest resolve the ESM
+// `module` build where the named export exists. Support both.
+const { RRule } = (rrulePkg as unknown as { default?: typeof rrulePkg }).default ?? rrulePkg;
 
 export type RepeatFrom = 'due' | 'completion';
 
@@ -24,7 +31,7 @@ function normalizeRuleText(rruleText: string): string {
 }
 
 /** Build an RRule anchored at `dtstart`. Throws on malformed rule text. */
-export function buildRule(rruleText: string, dtstart: Date): RRule {
+export function buildRule(rruleText: string, dtstart: Date): RRuleClass {
   const options = RRule.parseString(normalizeRuleText(rruleText));
   options.dtstart = dtstart;
   return new RRule(options);
