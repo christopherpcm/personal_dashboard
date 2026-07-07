@@ -31,8 +31,8 @@ export const projectKeySchema = z
       .regex(PROJECT_KEY_RE, 'Key must be 2-10 characters: a letter then letters/digits'),
   );
 
-/** Calendar date `YYYY-MM-DD` (sprints store dates, not instants). */
-export const isoDateSchema = z
+/** Calendar date `YYYY-MM-DD` (sprints store dates, not instants). Private: habits.ts exports the canonical one. */
+const isoDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD');
 
