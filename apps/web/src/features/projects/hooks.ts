@@ -38,6 +38,7 @@ function invalidateProjectData(qc: QueryClient, projectId: string): void {
   void qc.invalidateQueries({ queryKey: projectKeys.workloads(projectId) });
   void qc.invalidateQueries({ queryKey: projectKeys.activity(projectId) });
   void qc.invalidateQueries({ queryKey: ['project', projectId, 'task'] });
+  void qc.invalidateQueries({ queryKey: ['project', projectId, 'timeline'] });
 }
 
 // ---------------------------------------------------------------------------

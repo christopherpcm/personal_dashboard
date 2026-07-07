@@ -27,6 +27,8 @@ import type { Role, TaskPermCtx } from '../permissions';
 import { canEditTask } from '../permissions';
 import type { ProjectMember, ProjectTask, WorkloadRow } from '../types';
 import { Avatar } from './ui';
+import { ProjectTimelineTab } from '../../views/project/ProjectTimelineTab';
+import { SprintCalendarTab } from '../../views/project/SprintCalendarTab';
 import { Backlog } from './Backlog';
 import { Board } from './Board';
 import { BoardTaskPanel } from './BoardTaskPanel';
@@ -153,13 +155,26 @@ function ProjectContent({ projectId }: { projectId: string }) {
                 </div>
               </div>
             )
-          ) : (
+          ) : tab === 'backlog' ? (
             <Backlog
               projectId={projectId}
               tasks={backlog ?? []}
               members={members}
               sprints={sprintList}
               perm={perm}
+              onOpenTask={setOpenTaskId}
+            />
+          ) : tab === 'calendar' ? (
+            <SprintCalendarTab
+              projectId={projectId}
+              sprint={selectedSprint ?? sprintList.find((s) => s.status === 'active') ?? null}
+              onOpenTask={setOpenTaskId}
+            />
+          ) : (
+            <ProjectTimelineTab
+              projectId={projectId}
+              sprint={selectedSprint ?? sprintList.find((s) => s.status === 'active') ?? null}
+              canManageDependencies={role === 'global_admin' || isMember}
               onOpenTask={setOpenTaskId}
             />
           )}
