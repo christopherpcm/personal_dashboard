@@ -286,9 +286,7 @@ export function HabitsPage() {
                 Build a routine: add your first habit with the + button.
               </div>
             )}
-            {active.map((h) => (
-              <Row key={h.id} habit={h} />
-            ))}
+            {active.map((h) => row(h))}
 
             {archived.length > 0 && (
               <>
@@ -298,7 +296,7 @@ export function HabitsPage() {
                 >
                   {showArchived ? '▾' : '▸'}&nbsp;Archived ({archived.length})
                 </button>
-                {showArchived && archived.map((h) => <Row key={h.id} habit={h} />)}
+                {showArchived && archived.map((h) => row(h))}
               </>
             )}
           </div>
