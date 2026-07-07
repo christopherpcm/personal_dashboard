@@ -6,7 +6,12 @@ import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
 import { AuthContextProvider } from './auth/AuthContext';
 import { DataSourceProvider } from './data/DataSourceContext';
+import { CommandPaletteProvider } from './features/palette/CommandPaletteProvider';
+import { PrefsAndLockGate } from './features/settings/PrefsAndLockGate';
+import { registerServiceWorker } from './features/settings/pushClient';
 import './index.css';
+
+registerServiceWorker();
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -23,7 +28,11 @@ createRoot(document.getElementById('root') as HTMLElement).render(
       <BrowserRouter>
         <AuthContextProvider>
           <DataSourceProvider>
-            <App />
+            <PrefsAndLockGate>
+              <CommandPaletteProvider>
+                <App />
+              </CommandPaletteProvider>
+            </PrefsAndLockGate>
           </DataSourceProvider>
         </AuthContextProvider>
       </BrowserRouter>

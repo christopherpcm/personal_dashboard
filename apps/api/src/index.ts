@@ -4,6 +4,7 @@
  */
 import { migrateWithLock } from '@flowtick/db';
 import { loadEnv } from './env';
+import { startNotifyJobs } from './jobs/notifyJobs';
 import { startStatsScheduler } from './jobs/scheduler';
 import { startApiServer } from './server';
 
@@ -26,6 +27,7 @@ async function main(): Promise<void> {
   console.log(`[api] listening on ${server.url} (healthz: ${server.url}/healthz)`);
 
   const stopStatsScheduler = startStatsScheduler(server.deps);
+  startNotifyJobs({ sql: server.deps.sql, db: server.deps.db });
 
   let shuttingDown = false;
   const shutdown = async (signal: string) => {

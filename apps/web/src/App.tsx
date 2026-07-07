@@ -8,6 +8,7 @@ import { AppShell } from './components/layout/AppShell';
 import { FocusPage } from './features/focus/FocusPage';
 import { HabitsPage } from './features/habits/HabitsPage';
 import { ProjectPage } from './features/projects/components/ProjectPage';
+import { SettingsPage } from './features/settings/SettingsPage';
 import { StatsPage } from './features/stats/StatsPage';
 
 export function App() {
@@ -43,6 +44,7 @@ export function App() {
           <Route path="/habits" element={<HabitsPage />} />
           <Route path="/focus" element={<FocusPage />} />
           <Route path="/stats" element={<StatsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/today" replace />} />
         </>
       )}

@@ -53,6 +53,10 @@ export function useLiveInvalidation(enabled: boolean): void {
     on(['filter.created', 'filter.updated', 'filter.deleted'], () => {
       invalidate(['filters'], ['tasks']);
     });
+    on(['notification.created'], () => {
+      // live unread badge + bell panel (features/notifications)
+      invalidate(['notifications']);
+    });
 
     return () => {
       for (const unsub of unsubs) unsub();
