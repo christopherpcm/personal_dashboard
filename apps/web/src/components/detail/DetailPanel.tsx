@@ -34,6 +34,7 @@ import {
   useWontdoTask,
 } from '../../data/hooks';
 import type { Priority, Subtask, Task } from '../../data/types';
+import { DatePickerPopover } from '../../features/views/DatePickerPopover';
 import { useUiStore } from '../../store/uiStore';
 import { Watermark } from '../main/Watermark';
 
@@ -181,12 +182,17 @@ function buildSubtaskTree(subtasks: Subtask[]): SubtaskNode[] {
 
 const MAX_SUBTASK_DEPTH = 5;
 
-const localDate = (iso: string) => format(new Date(iso), 'yyyy-MM-dd');
-const localTime = (iso: string) => format(new Date(iso), 'HH:mm');
+/** TickTick-style label on the header date button: "4 May" / "4 May 14:00". */
+function dueLabel(task: Task): string {
+  if (!task.dueAt) return 'Due date';
+  const due = new Date(task.dueAt);
+  const day = format(due, 'd MMM');
+  return task.isAllDay ? day : `${day} ${format(due, 'HH:mm')}`;
+}
 
 /**
  * Zone 4 — right detail panel (plan.md §6.1 detail pane): editable title and
- * description, priority picker, native date/time due inputs, nested subtasks,
+ * description, priority picker, §10.4 date-picker popover, nested subtasks,
  * checklist, tag assignment, status transitions, trash/restore.
  */
 export function DetailPanel() {
@@ -212,11 +218,13 @@ export function DetailPanel() {
   // Local drafts so typing does not fire a PATCH per keystroke.
   const [titleDraft, setTitleDraft] = useState('');
   const [descDraft, setDescDraft] = useState('');
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [addingSubtaskUnder, setAddingSubtaskUnder] = useState<string | null>(null);
   useEffect(() => {
     setTitleDraft(task?.title ?? '');
     setDescDraft(task?.descriptionMd ?? '');
     setAddingSubtaskUnder(null);
+    setDatePickerOpen(false);
   }, [task?.id, task?.title, task?.descriptionMd]);
 
   const subtaskTree = useMemo(() => buildSubtaskTree(task?.subtasks ?? []), [task?.subtasks]);
@@ -244,18 +252,6 @@ export function DetailPanel() {
     if (descDraft !== task.descriptionMd) patch({ descriptionMd: descDraft || null });
   };
 
-  const setDueParts = (datePart: string, timePart: string) => {
-    if (!datePart) {
-      patch({ dueAt: null });
-      return;
-    }
-    const isAllDay = timePart === '';
-    const local = new Date(`${datePart}T${timePart || '00:00'}`);
-    patch({ dueAt: local.toISOString(), isAllDay });
-  };
-
-  const dueDateValue = task.dueAt ? localDate(task.dueAt) : '';
-  const dueTimeValue = task.dueAt && !task.isAllDay ? localTime(task.dueAt) : '';
 
   const toggleTag = (tagId: string) => {
     const next = task.tagIds.includes(tagId)
@@ -338,33 +334,31 @@ export function DetailPanel() {
           {done && <Check size={12} strokeWidth={3} className="text-[#8A8A8A]" />}
         </button>
 
-        {/* native date/time pickers (fancy popover is a later wave) */}
-        <span className="flex items-center gap-1.5 text-xs text-muted">
-          <CalendarIcon size={13} className="shrink-0" />
-          <input
-            type="date"
-            value={dueDateValue}
-            onChange={(e) => setDueParts(e.target.value, dueTimeValue)}
+        {/* §10.4 date-picker popover (Date | Duration, quick-row, Time/Repeat) */}
+        <span className="relative flex items-center gap-1.5 text-xs">
+          <button
+            onClick={() => setDatePickerOpen((o) => !o)}
             disabled={trashed}
-            className="w-[7.5rem] bg-transparent text-xs text-text [color-scheme:dark] focus:outline-none"
             aria-label="Due date"
-          />
-          <input
-            type="time"
-            value={dueTimeValue}
-            onChange={(e) => setDueParts(dueDateValue || format(new Date(), 'yyyy-MM-dd'), e.target.value)}
-            disabled={trashed}
-            className="w-[4.5rem] bg-transparent text-xs text-text [color-scheme:dark] focus:outline-none"
-            aria-label="Due time"
-          />
-          {task.dueAt && (
-            <button
-              aria-label="Clear due date"
-              onClick={() => patch({ dueAt: null })}
-              className="text-faint hover:text-text"
-            >
-              <X size={12} />
-            </button>
+            className={`flex items-center gap-1.5 rounded px-1.5 py-1 hover:bg-surface-hover ${
+              task.dueAt ? 'text-accent' : 'text-muted'
+            } ${trashed ? 'opacity-40' : ''}`}
+          >
+            <CalendarIcon size={13} className="shrink-0" />
+            {dueLabel(task)}
+            {task.recurrenceRrule && <span className="text-faint">↻</span>}
+          </button>
+          {datePickerOpen && (
+            <DatePickerPopover
+              value={{
+                dueAt: task.dueAt,
+                startAt: task.startAt,
+                isAllDay: task.isAllDay,
+                recurrenceRrule: task.recurrenceRrule,
+              }}
+              onApply={(p) => patch(p)}
+              onClose={() => setDatePickerOpen(false)}
+            />
           )}
         </span>
 
