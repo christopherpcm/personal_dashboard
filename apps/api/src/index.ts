@@ -4,6 +4,7 @@
  */
 import { migrateWithLock } from '@flowtick/db';
 import { loadEnv } from './env';
+import { startStatsScheduler } from './jobs/scheduler';
 import { startApiServer } from './server';
 
 async function main(): Promise<void> {
@@ -24,12 +25,15 @@ async function main(): Promise<void> {
 
   console.log(`[api] listening on ${server.url} (healthz: ${server.url}/healthz)`);
 
+  const stopStatsScheduler = startStatsScheduler(server.deps);
+
   let shuttingDown = false;
   const shutdown = async (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`[api] ${signal} received — shutting down`);
     try {
+      stopStatsScheduler();
       await server.close();
     } finally {
       process.exit(0);
