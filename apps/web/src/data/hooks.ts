@@ -21,6 +21,16 @@ export function useTasks(view: TaskView) {
   return useQuery({ queryKey: viewKey(view), queryFn: () => ds.getTasks(view) });
 }
 
+/** Scheduled tasks within [fromIso, toIso] (calendar/timeline range view). */
+export function useTasksInRange(fromIso: string, toIso: string, enabled = true) {
+  const ds = useDataSource();
+  return useQuery({
+    queryKey: ['tasks', 'range', fromIso, toIso],
+    queryFn: () => ds.getTasksInRange(fromIso, toIso),
+    enabled,
+  });
+}
+
 export function useTask(id: string | null) {
   const ds = useDataSource();
   return useQuery({

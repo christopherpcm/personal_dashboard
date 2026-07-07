@@ -160,6 +160,8 @@ function matchesFilter(t: Task, rules: FilterRules): boolean {
 function matchesView(t: Task, view: TaskView): boolean {
   if (t.deletedAt) return view.kind === 'trash';
   switch (view.kind) {
+    case 'all':
+      return true;
     case 'today':
       // TickTick's Today includes overdue open tasks
       return !isDone(t) && !!t.dueAt && isBefore(new Date(t.dueAt), endOfDay(now));
@@ -196,6 +198,17 @@ export class MockDataSource implements TaskDataSource {
     return TASKS.filter((t) => matchesView(t, view)).map((t) => ({ ...t }));
   }
 
+  async getTasksInRange(fromIso: string, toIso: string): Promise<Task[]> {
+    await delay();
+    const from = new Date(fromIso).getTime();
+    const to = new Date(toIso).getTime();
+    return TASKS.filter((t) => {
+      if (t.deletedAt || !t.dueAt) return false;
+      const due = new Date(t.dueAt).getTime();
+      return due >= from && due <= to;
+    }).map((t) => ({ ...t }));
+  }
+
   async getTask(id: string): Promise<Task | undefined> {
     await delay(20);
     const t = TASKS.find((x) => x.id === id);
@@ -209,6 +222,7 @@ export class MockDataSource implements TaskDataSource {
       listId: input.listId ?? 'inbox',
       priority: input.priority ?? 'none',
       dueAt: input.dueAt,
+      startAt: input.startAt,
       isAllDay: input.isAllDay ?? false,
       tagIds: input.tagIds ?? [],
       descriptionMd: input.descriptionMd ?? '',
@@ -221,9 +235,10 @@ export class MockDataSource implements TaskDataSource {
   async updateTask(id: string, patch: UpdateTaskPatch): Promise<Task> {
     await delay(40);
     const t = mustTask(id);
-    const { dueAt, descriptionMd, ...rest } = patch;
+    const { dueAt, startAt, descriptionMd, ...rest } = patch;
     Object.assign(t, rest);
     if (dueAt !== undefined) t.dueAt = dueAt ?? undefined;
+    if (startAt !== undefined) t.startAt = startAt ?? undefined;
     if (descriptionMd !== undefined) t.descriptionMd = descriptionMd ?? '';
     if (patch.status) {
       if (patch.status === 'done' || patch.status === 'wontdo') t.completedAt = iso(new Date());

@@ -215,12 +215,29 @@ export type ParsedTaskView =
   | { kind: 'wontdo' }
   | { kind: 'trash' }
   | { kind: 'all' }
+  | { kind: 'range' }
   | { kind: 'assigneeMe' }
   | { kind: 'list'; id: string }
   | { kind: 'tag'; id: string }
   | { kind: 'filter'; id: string };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Query for the calendar/timeline date-range view (plan.md §6.3/6.4). Both
+ * bounds are ISO datetimes; the window is clamped to a sane maximum span.
+ */
+export const MAX_RANGE_DAYS = 92;
+export const rangeViewInput = z
+  .object({ from: isoDateTime, to: isoDateTime })
+  .refine((v) => new Date(v.to).getTime() >= new Date(v.from).getTime(), {
+    message: 'to must be on or after from',
+  })
+  .refine(
+    (v) => new Date(v.to).getTime() - new Date(v.from).getTime() <= MAX_RANGE_DAYS * 864e5,
+    { message: `Range must not exceed ${MAX_RANGE_DAYS} days` },
+  );
+export type RangeViewInput = z.infer<typeof rangeViewInput>;
 
 /** Parse the `?view=` query value. Returns null for malformed input. */
 export function parseTaskView(raw: string | undefined): ParsedTaskView | null {
@@ -233,6 +250,7 @@ export function parseTaskView(raw: string | undefined): ParsedTaskView | null {
     case 'wontdo':
     case 'trash':
     case 'all':
+    case 'range':
       return { kind: value };
     case 'assignee:me':
       return { kind: 'assigneeMe' };

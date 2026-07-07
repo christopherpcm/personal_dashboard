@@ -22,6 +22,12 @@ import type {
 export interface TaskDataSource {
   /** Tasks for a sidebar view, unsorted; grouping/sorting is a UI concern. */
   getTasks(view: TaskView): Promise<Task[]>;
+  /**
+   * Scheduled tasks whose due date falls in [fromIso, toIso], with recurring
+   * tasks expanded to one entry per in-window occurrence. Powers the calendar
+   * and timeline views (plan.md §6.3/6.4).
+   */
+  getTasksInRange(fromIso: string, toIso: string): Promise<Task[]>;
   getTask(id: string): Promise<Task | undefined>;
   createTask(input: CreateTaskInput): Promise<Task>;
   updateTask(id: string, patch: UpdateTaskPatch): Promise<Task>;
@@ -75,6 +81,7 @@ export interface CreateTaskInput {
   listId?: string;
   priority?: Priority;
   dueAt?: string;
+  startAt?: string;
   isAllDay?: boolean;
   tagIds?: string[];
   descriptionMd?: string;
@@ -86,7 +93,11 @@ export interface UpdateTaskPatch {
   priority?: Priority;
   /** null clears the due date. */
   dueAt?: string | null;
+  /** null clears the start date. */
+  startAt?: string | null;
   isAllDay?: boolean;
+  /** null clears the recurrence rule. */
+  recurrenceRrule?: string | null;
   listId?: string;
   status?: Task['status'];
   /** Replaces the full tag set. */

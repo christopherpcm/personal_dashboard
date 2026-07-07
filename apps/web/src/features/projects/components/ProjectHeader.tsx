@@ -15,7 +15,7 @@ import type { ApiProject, ApiSprint } from '../types';
 import { CompleteSprintDialog, CreateSprintDialog } from './SprintDialogs';
 import { GhostButton } from './ui';
 
-export type ProjectTab = 'board' | 'backlog';
+export type ProjectTab = 'board' | 'backlog' | 'calendar' | 'timeline';
 
 const SPRINT_STATUS_LABEL: Record<ApiSprint['status'], string> = {
   planned: 'Planned',
@@ -168,9 +168,9 @@ export function ProjectHeader({
 
       {error && <p className="mt-1 text-xs text-danger">{error}</p>}
 
-      {/* Board | Backlog tabs */}
+      {/* Board | Backlog | Calendar | Timeline tabs */}
       <div className="mt-2 flex gap-1">
-        {(['board', 'backlog'] as const).map((t) => (
+        {(['board', 'backlog', 'calendar', 'timeline'] as const).map((t) => (
           <button
             key={t}
             onClick={() => onTab(t)}

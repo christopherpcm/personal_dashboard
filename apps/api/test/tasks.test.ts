@@ -230,6 +230,71 @@ describe.skipIf(!dbUrl)('tasks (integration)', () => {
     });
   });
 
+  describe('range view (calendar/timeline)', () => {
+    let inRangeId: string;
+    let outRangeId: string;
+    let recurringId: string;
+    const from = `${dayKey(0)}T00:00:00.000Z`;
+    const to = `${dayKey(6)}T23:59:59.000Z`;
+
+    beforeAll(async () => {
+      const mk = async (body: Record<string, unknown>) => {
+        const res = await api(base, tokenA, 'POST', '/v1/tasks', { workspaceId: ws, body });
+        expect(res.status).toBe(201);
+        return res.body.task.id as string;
+      };
+      inRangeId = await mk({ title: 'range in', listId: workListId, dueAt: at9(2) });
+      outRangeId = await mk({ title: 'range out', listId: workListId, dueAt: at9(30) });
+      recurringId = await mk({
+        title: 'range daily',
+        listId: workListId,
+        dueAt: at9(0),
+        recurrenceRrule: 'FREQ=DAILY',
+      });
+    });
+
+    it('returns non-recurring tasks inside the window and excludes those outside', async () => {
+      const res = await api(
+        base,
+        tokenA,
+        'GET',
+        `/v1/tasks?view=range&tz=UTC&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+        { workspaceId: ws },
+      );
+      expect(res.status).toBe(200);
+      const ids = taskIds(res);
+      expect(ids).toContain(inRangeId);
+      expect(ids).not.toContain(outRangeId);
+    });
+
+    it('expands a daily recurring task to one entry per in-window occurrence', async () => {
+      const res = await api(
+        base,
+        tokenA,
+        'GET',
+        `/v1/tasks?view=range&tz=UTC&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+        { workspaceId: ws },
+      );
+      const occurrences = res.body.tasks.filter(
+        (t: { id: string }) => t.id === recurringId,
+      );
+      // today..+6 inclusive = 7 daily occurrences
+      expect(occurrences).toHaveLength(7);
+      for (const occ of occurrences) {
+        expect(occ.occurrenceDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      }
+      const dates = new Set(occurrences.map((o: { occurrenceDate: string }) => o.occurrenceDate));
+      expect(dates.size).toBe(7);
+    });
+
+    it('rejects a range view without from/to -> 400', async () => {
+      const res = await api(base, tokenA, 'GET', '/v1/tasks?view=range&tz=UTC', {
+        workspaceId: ws,
+      });
+      expect(res.status).toBe(400);
+    });
+  });
+
   describe('personal privacy (mandatory)', () => {
     let secretId: string;
 

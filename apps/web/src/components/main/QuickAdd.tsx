@@ -1,9 +1,11 @@
 import { CalendarDays, Flag, Hash, List as ListIcon, Plus, X } from 'lucide-react';
+import { format } from 'date-fns';
 import { useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 
 import { useDataSource } from '../../data/DataSourceContext';
 import { useCreateTask, useLists, useTags } from '../../data/hooks';
+import { DatePickerPopover } from '../../features/views/DatePickerPopover';
 import { parseQuickAdd } from '../../lib/quickadd/parse';
 import type { QuickAddToken } from '../../lib/quickadd/parse';
 
@@ -33,6 +35,9 @@ export function QuickAdd({
   const [ignoredIds, setIgnoredIds] = useState<ReadonlySet<string>>(new Set());
   const [focused, setFocused] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  /** Explicit date from the §10.4 picker — overrides the chrono-parsed date. */
+  const [pickedDue, setPickedDue] = useState<{ dueAt: string; isAllDay: boolean } | null>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const ds = useDataSource();
   const createTask = useCreateTask();
@@ -71,12 +76,13 @@ export function QuickAdd({
         title: parsed.title,
         listId: namedList?.id ?? targetListId,
         priority: parsed.priority,
-        dueAt: parsed.dueAt,
-        isAllDay: parsed.isAllDay,
+        dueAt: pickedDue?.dueAt ?? parsed.dueAt,
+        isAllDay: pickedDue ? pickedDue.isAllDay : parsed.isAllDay,
         tagIds: tagIds.size > 0 ? [...tagIds] : undefined,
       });
       setText('');
       setIgnoredIds(new Set());
+      setPickedDue(null);
     } finally {
       setSubmitting(false);
     }
@@ -148,11 +154,48 @@ export function QuickAdd({
             disabled={submitting}
           />
         </div>
+        {/* §10.4 date-picker trigger — explicit date beats chrono parsing */}
+        <div className="relative">
+          <button
+            aria-label="Pick due date"
+            title="Pick due date"
+            onClick={() => setDatePickerOpen((o) => !o)}
+            className={`shrink-0 ${pickedDue ? 'text-accent' : 'text-muted hover:text-text'}`}
+          >
+            <CalendarDays size={15} />
+          </button>
+          {datePickerOpen && (
+            <DatePickerPopover
+              align="right"
+              value={{
+                dueAt: pickedDue?.dueAt,
+                isAllDay: pickedDue?.isAllDay ?? false,
+              }}
+              onApply={(p) =>
+                setPickedDue(p.dueAt ? { dueAt: p.dueAt, isAllDay: p.isAllDay } : null)
+              }
+              onClose={() => setDatePickerOpen(false)}
+            />
+          )}
+        </div>
       </div>
 
       {/* parsed-token chips with revert */}
-      {parsed.tokens.length > 0 && (
+      {(parsed.tokens.length > 0 || pickedDue) && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 px-1">
+          {pickedDue && (
+            <span className="flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-xs text-accent">
+              <CalendarDays size={12} />
+              {format(new Date(pickedDue.dueAt), pickedDue.isAllDay ? 'd MMM' : 'd MMM HH:mm')}
+              <button
+                aria-label="Remove picked date"
+                onClick={() => setPickedDue(null)}
+                className="ml-0.5 text-accent hover:text-text"
+              >
+                <X size={11} />
+              </button>
+            </span>
+          )}
           {parsed.tokens.map((t) => (
             <span
               key={t.id + t.start}

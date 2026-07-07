@@ -1,0 +1,136 @@
+/**
+ * FullCalendar dark theming per plan.md §10.3: muted weekday header, hairline
+ * grid on --border, today = solid --accent circle on the date number, events
+ * as left-border-accented bars (3px solid list color, ~18% opacity fill).
+ * Scoped under .ft-calendar so it never leaks into other FullCalendar uses.
+ */
+.ft-calendar {
+  --fc-border-color: var(--border);
+  --fc-page-bg-color: transparent;
+  --fc-neutral-bg-color: var(--surface);
+  --fc-today-bg-color: transparent;
+  --fc-event-border-color: transparent;
+  --fc-event-bg-color: transparent;
+  --fc-event-text-color: var(--text);
+  --fc-highlight-color: var(--accent-soft);
+  height: 100%;
+}
+
+.ft-calendar .fc {
+  height: 100%;
+  font-size: 12px;
+}
+
+/* Weekday header row: muted, no background */
+.ft-calendar .fc-col-header-cell {
+  padding: 6px 0;
+  background: transparent;
+}
+.ft-calendar .fc-col-header-cell-cushion {
+  color: var(--text-muted);
+  font-weight: 500;
+  font-size: 11px;
+  text-decoration: none;
+}
+
+/* Day numbers, top-left-ish (FullCalendar puts them top-right; keep but restyle) */
+.ft-calendar .fc-daygrid-day-number {
+  color: var(--text-muted);
+  font-size: 12px;
+  text-decoration: none;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 2px;
+}
+
+/* today = solid blue circle on the date number (§10.3) */
+.ft-calendar .fc-day-today .fc-daygrid-day-number {
+  background: var(--accent);
+  color: #fff;
+  border-radius: 9999px;
+  font-weight: 600;
+}
+
+/* Dim other-month days */
+.ft-calendar .fc-day-other .fc-daygrid-day-number {
+  color: var(--text-faint);
+}
+
+/* Event bars: 3px solid left border, translucent fill, small time label */
+.ft-calendar .fc-event {
+  border: none;
+  border-left: 3px solid var(--ft-ev-color, var(--accent));
+  background: color-mix(in srgb, var(--ft-ev-color, var(--accent)) 18%, transparent);
+  border-radius: 3px;
+  padding: 1px 4px;
+  font-size: 11px;
+  line-height: 1.5;
+  cursor: pointer;
+  margin-bottom: 1px;
+}
+.ft-calendar .fc-event:hover {
+  background: color-mix(in srgb, var(--ft-ev-color, var(--accent)) 28%, transparent);
+}
+.ft-calendar .fc-event .fc-event-main {
+  color: var(--text);
+}
+.ft-calendar .fc-event.ft-event-done .fc-event-main {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+
+/* timegrid slots */
+.ft-calendar .fc-timegrid-slot-label-cushion,
+.ft-calendar .fc-list-day-text,
+.ft-calendar .fc-list-day-side-text {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.ft-calendar .fc-timegrid-now-indicator-line {
+  border-color: var(--accent);
+}
+.ft-calendar .fc-timegrid-now-indicator-arrow {
+  border-color: var(--accent);
+}
+
+/* list (agenda) view */
+.ft-calendar .fc-list {
+  border-color: var(--border);
+}
+.ft-calendar .fc-list-day-cushion {
+  background: var(--surface);
+}
+.ft-calendar .fc-list-event:hover td {
+  background: var(--surface-hover);
+}
+.ft-calendar .fc-list-event-dot {
+  border-color: var(--ft-ev-color, var(--accent));
+}
+.ft-calendar .fc-list-empty {
+  background: transparent;
+  color: var(--text-faint);
+}
+
+/* drop highlight */
+.ft-calendar .fc-highlight {
+  background: var(--accent-soft);
+  opacity: 0.6;
+}
+
+/* "+N more" link */
+.ft-calendar .fc-daygrid-more-link {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.ft-calendar .fc-popover {
+  background: var(--surface);
+  border-color: var(--border);
+  box-shadow: var(--shadow);
+}
+.ft-calendar .fc-popover-header {
+  background: var(--surface-hover);
+  color: var(--text);
+}

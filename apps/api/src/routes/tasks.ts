@@ -16,6 +16,7 @@ import {
   isValidTimeZone,
   occurrenceDateParam,
   parseTaskView,
+  rangeViewInput,
   reorderInput,
   updateChecklistItemInput,
   updateSubtaskInput,
@@ -89,14 +90,24 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
       entityId: id,
     });
 
-  // GET /v1/tasks?view=…&tz=… — all smart-list / list / tag / filter views
+  // GET /v1/tasks?view=…&tz=… — all smart-list / list / tag / filter views.
+  // The calendar/timeline `range` view additionally requires from & to.
   app.get('/tasks', async (c) => {
     const parsed = parseTaskView(c.req.query('view'));
     if (!parsed) {
       throw new ApiError(400, 'invalid_request', `Unknown view: ${c.req.query('view')}`);
     }
+    const opts: { tz: string; from?: Date; to?: Date } = { tz: tzOf(c) };
+    if (parsed.kind === 'range') {
+      const range = rangeViewInput.safeParse({ from: c.req.query('from'), to: c.req.query('to') });
+      if (!range.success) {
+        throw new ApiError(400, 'invalid_request', 'range view requires valid from & to');
+      }
+      opts.from = new Date(range.data.from);
+      opts.to = new Date(range.data.to);
+    }
     const repo = repoFor(deps, c);
-    const rows = await repo.view(parsed, { tz: tzOf(c) });
+    const rows = await repo.view(parsed, opts);
     return c.json({ tasks: await decorate(repo, rows) });
   });
 
