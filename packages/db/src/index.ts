@@ -13,5 +13,6 @@ export * from './events';
 export * from './phase5';
 export * from './jobs';
 export * from './tasks';
+export * from './notify';
 export * from './seed';
 export { devSubForEmail } from './dev-identity';

@@ -433,6 +433,10 @@ export const reminders = pgTable(
     remindAt: timestamptz('remind_at').notNull(),
     channel: reminderChannelEnum('channel').notNull().default('inapp'),
     rrule: text('rrule'),
+    /** Relative offset (minutes before due) when created from a preset; null = absolute. */
+    offsetMinutes: integer('offset_minutes'),
+    /** Recipient of the reminder + who set it (fallback resolution in dispatch). */
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'cascade' }),
     /** Set exactly once by the idempotent claim UPDATE (plan.md §6.5). */
     dispatchedAt: timestamptz('dispatched_at'),
   },
@@ -651,6 +655,8 @@ export const calendarSubscriptions = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     icalUrl: text('ical_url').notNull(),
     lastFetchedAt: timestamptz('last_fetched_at'),
+    /** Last fetch/parse error message; stored on the row, never thrown (plan.md §6.4). */
+    lastError: text('last_error'),
     cachedEvents: jsonb('cached_events').notNull().default([]),
   },
   (t) => [index('calendar_subscriptions_ws_user_idx').on(t.workspaceId, t.userId)],
