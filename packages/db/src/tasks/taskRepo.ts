@@ -1,0 +1,1026 @@
+/**
+ * Task-domain repository (plan.md §6.1, §11): view queries, CRUD, status
+ * transitions, trash, recurrence occurrences, batch ops, reorder, counts,
+ * subtasks and checklist items.
+ *
+ * EVERY query goes through the visibility conditions in ./visibility.ts —
+ * personal-list tasks are owner-only, project tasks are member-only. A row
+ * another user cannot see is indistinguishable from a nonexistent one (404).
+ */
+import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, lte, max, sql, type SQL } from 'drizzle-orm';
+import {
+  MAX_SUBTASK_DEPTH,
+  advanceDueDate,
+  endOfDayUtc,
+  expandOccurrences,
+  filterRulesSchema,
+  localTimeOfDayMs,
+  midpointSort,
+  needsRebalance,
+  occurrenceDateKey,
+  rebalancedSortOrders,
+  startOfDayUtc,
+  utcInstantForLocalDate,
+  withUtcTimeOfDay,
+  type BatchTaskInput,
+  type CreateTaskInput,
+  type ParsedTaskView,
+  type ReorderInput,
+  type UpdateTaskInput,
+} from '@flowtick/shared';
+import type { Db } from '../client';
+import {
+  checklistItems,
+  lists,
+  projectMembers,
+  projects,
+  subtasks,
+  tags,
+  taskOccurrences,
+  taskTags,
+  tasks,
+} from '../schema';
+import { logTaskActivity } from './activity';
+import { DomainError, notFound } from './errors';
+import { filterRulesCondition, type FilterWindows } from './filterTranslate';
+import { activeTasksCond, openTasksCond, visibleTasksCond, type TaskScope } from './visibility';
+
+export type TaskRow = typeof tasks.$inferSelect;
+export type SubtaskRow = typeof subtasks.$inferSelect;
+export type ChecklistItemRow = typeof checklistItems.$inferSelect;
+export type TaskOccurrenceRow = typeof taskOccurrences.$inferSelect;
+
+/** A task as returned by view queries — recurring tasks may appear once per occurrence. */
+export interface TaskViewEntry extends TaskRow {
+  /** Set for expanded recurring occurrences ("YYYY-MM-DD"). */
+  occurrenceDate?: string;
+}
+
+export interface TaskMeta {
+  tagIds: Map<string, string[]>;
+  subtasks: Map<string, SubtaskRow[]>;
+  checklist: Map<string, ChecklistItemRow[]>;
+}
+
+export interface SidebarCountsResult {
+  today: number;
+  next7: number;
+  inbox: number;
+  perList: Record<string, number>;
+  perProject: Record<string, number>;
+  perTag: Record<string, number>;
+}
+
+export interface ViewOptions {
+  tz: string;
+  now?: Date;
+}
+
+export type TaskRepo = ReturnType<typeof taskRepo>;
+
+export function taskRepo(db: Db, scope: TaskScope) {
+  const visible = () => visibleTasksCond(db, scope);
+  const active = () => activeTasksCond(db, scope);
+  const open = () => openTasksCond(db, scope);
+
+  async function firstOrNull(cond: SQL): Promise<TaskRow | null> {
+    const rows = await db.select().from(tasks).where(cond).limit(1);
+    return rows[0] ?? null;
+  }
+
+  /** Visible task (including trashed — needed for restore/trash detail). */
+  async function byId(id: string): Promise<TaskRow | null> {
+    return firstOrNull(and(eq(tasks.id, id), visible()) as SQL);
+  }
+
+  /** Visible + not deleted, or 404. */
+  async function mustGetActive(id: string): Promise<TaskRow> {
+    const row = await firstOrNull(and(eq(tasks.id, id), active()) as SQL);
+    if (!row) throw notFound('Task');
+    return row;
+  }
+
+  async function ownedList(listId: string) {
+    const rows = await db
+      .select()
+      .from(lists)
+      .where(
+        and(
+          eq(lists.id, listId),
+          eq(lists.workspaceId, scope.workspaceId),
+          eq(lists.ownerUserId, scope.userId),
+          isNull(lists.deletedAt),
+        ),
+      )
+      .limit(1);
+    return rows[0] ?? null;
+  }
+
+  async function inboxList() {
+    const rows = await db
+      .select()
+      .from(lists)
+      .where(
+        and(
+          eq(lists.workspaceId, scope.workspaceId),
+          eq(lists.ownerUserId, scope.userId),
+          eq(lists.isInbox, true),
+          isNull(lists.deletedAt),
+        ),
+      )
+      .limit(1);
+    const row = rows[0];
+    if (!row) throw new DomainError(409, 'conflict', 'No Inbox list exists for this user');
+    return row;
+  }
+
+  async function ownedTagIds(candidate: string[]): Promise<string[]> {
+    if (candidate.length === 0) return [];
+    const rows = await db
+      .select({ id: tags.id })
+      .from(tags)
+      .where(
+        and(
+          inArray(tags.id, candidate),
+          eq(tags.workspaceId, scope.workspaceId),
+          eq(tags.ownerUserId, scope.userId),
+        ),
+      );
+    return rows.map((r) => r.id);
+  }
+
+  async function visibleProject(projectId: string) {
+    const rows = await db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(
+        and(
+          eq(projects.id, projectId),
+          eq(projects.workspaceId, scope.workspaceId),
+          isNull(projects.deletedAt),
+        ),
+      )
+      .limit(1);
+    const project = rows[0];
+    if (!project) return null;
+    if (scope.role === 'global_admin') return project;
+    const member = await db
+      .select({ userId: projectMembers.userId })
+      .from(projectMembers)
+      .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, scope.userId)))
+      .limit(1);
+    return member[0] ? project : null;
+  }
+
+  async function nextSortOrder(home: { listId: string | null; projectId: string | null }) {
+    const homeCond = home.listId
+      ? eq(tasks.listId, home.listId)
+      : eq(tasks.projectId, home.projectId ?? '');
+    const rows = await db
+      .select({ maxSort: max(tasks.sortOrder) })
+      .from(tasks)
+      .where(and(eq(tasks.workspaceId, scope.workspaceId), homeCond, isNull(tasks.deletedAt)));
+    return (rows[0]?.maxSort ?? 0) + 1;
+  }
+
+  async function replaceTags(taskId: string, tagIdsInput: string[]): Promise<void> {
+    const owned = await ownedTagIds(tagIdsInput);
+    await db.delete(taskTags).where(eq(taskTags.taskId, taskId));
+    if (owned.length > 0) {
+      await db
+        .insert(taskTags)
+        .values(owned.map((tagId) => ({ taskId, tagId, workspaceId: scope.workspaceId })))
+        .onConflictDoNothing();
+    }
+  }
+
+  async function updateRow(id: string, set: Partial<TaskRow>): Promise<TaskRow> {
+    const rows = await db
+      .update(tasks)
+      .set({ ...set, updatedAt: new Date() })
+      .where(and(eq(tasks.id, id), eq(tasks.workspaceId, scope.workspaceId)))
+      .returning();
+    const row = rows[0];
+    if (!row) throw notFound('Task');
+    return row;
+  }
+
+  function windows(opts: ViewOptions) {
+    const now = opts.now ?? new Date();
+    return {
+      now,
+      startToday: startOfDayUtc(opts.tz, now),
+      endToday: endOfDayUtc(opts.tz, now),
+      startTomorrow: startOfDayUtc(opts.tz, now, 1),
+      endTomorrow: endOfDayUtc(opts.tz, now, 1),
+      endNext7: endOfDayUtc(opts.tz, now, 7),
+    } satisfies FilterWindows & { startToday: Date };
+  }
+
+  // -------------------------------------------------------------------------
+  // Views
+  // -------------------------------------------------------------------------
+
+  async function view(parsed: ParsedTaskView, opts: ViewOptions): Promise<TaskViewEntry[]> {
+    const win = windows(opts);
+    let cond: SQL;
+    let order: SQL[] = [asc(tasks.sortOrder), asc(tasks.createdAt)] as unknown as SQL[];
+
+    switch (parsed.kind) {
+      case 'all':
+        cond = active();
+        break;
+      case 'today':
+        cond = and(open(), isNotNull(tasks.dueAt), lte(tasks.dueAt, win.endToday)) as SQL;
+        break;
+      case 'next7':
+        cond = and(open(), isNotNull(tasks.dueAt), lte(tasks.dueAt, win.endNext7)) as SQL;
+        break;
+      case 'inbox': {
+        const inbox = await inboxList();
+        cond = and(active(), eq(tasks.listId, inbox.id)) as SQL;
+        break;
+      }
+      case 'list': {
+        const list = await ownedList(parsed.id);
+        if (!list) throw notFound('List');
+        cond = and(active(), eq(tasks.listId, parsed.id)) as SQL;
+        break;
+      }
+      case 'tag': {
+        const tagRows = await db
+          .select({ id: tags.id })
+          .from(tags)
+          .where(
+            and(
+              eq(tags.id, parsed.id),
+              eq(tags.workspaceId, scope.workspaceId),
+              eq(tags.ownerUserId, scope.userId),
+            ),
+          )
+          .limit(1);
+        if (!tagRows[0]) throw notFound('Tag');
+        const sub = db
+          .select({ one: sql`1` })
+          .from(taskTags)
+          .where(and(eq(taskTags.taskId, tasks.id), eq(taskTags.tagId, parsed.id)));
+        cond = and(active(), exists(sub)) as SQL;
+        break;
+      }
+      case 'assigneeMe':
+        cond = and(active(), eq(tasks.assigneeId, scope.userId)) as SQL;
+        break;
+      case 'completed':
+        cond = and(active(), eq(tasks.status, 'done')) as SQL;
+        order = [desc(tasks.completedAt)] as unknown as SQL[];
+        break;
+      case 'wontdo':
+        cond = and(active(), eq(tasks.status, 'wontdo')) as SQL;
+        order = [desc(tasks.completedAt)] as unknown as SQL[];
+        break;
+      case 'trash':
+        cond = and(visible(), isNotNull(tasks.deletedAt)) as SQL;
+        order = [desc(tasks.deletedAt)] as unknown as SQL[];
+        break;
+      case 'filter': {
+        const filterRow = await db.query.filters.findFirst({
+          where: (f, { and: fAnd, eq: fEq }) =>
+            fAnd(
+              fEq(f.id, parsed.id),
+              fEq(f.workspaceId, scope.workspaceId),
+              fEq(f.userId, scope.userId),
+            ),
+        });
+        if (!filterRow) throw notFound('Filter');
+        const rules = filterRulesSchema.parse(filterRow.rules ?? {});
+        const ruleCond = filterRulesCondition(db, rules, win);
+        cond = (ruleCond ? and(active(), ruleCond) : active()) as SQL;
+        break;
+      }
+    }
+
+    const rows = await db
+      .select()
+      .from(tasks)
+      .where(cond)
+      .orderBy(...(order as unknown as [SQL, ...SQL[]]))
+      .limit(1000);
+
+    // Occurrence expansion for the date-window views (plan.md §6.1).
+    if (parsed.kind === 'today' || parsed.kind === 'next7') {
+      const winStart = win.startToday;
+      const winEnd = parsed.kind === 'today' ? win.endToday : win.endNext7;
+      return expandRecurringRows(rows, winStart, winEnd);
+    }
+    return rows;
+  }
+
+  async function expandRecurringRows(
+    rows: TaskRow[],
+    winStart: Date,
+    winEnd: Date,
+  ): Promise<TaskViewEntry[]> {
+    const recurring = rows.filter((r) => r.recurrenceRrule && r.dueAt);
+    if (recurring.length === 0) return rows;
+
+    const occRows = await db
+      .select()
+      .from(taskOccurrences)
+      .where(inArray(taskOccurrences.taskId, recurring.map((r) => r.id)));
+    const excludedByTask = new Map<string, Set<string>>();
+    for (const occ of occRows) {
+      let set = excludedByTask.get(occ.taskId);
+      if (!set) {
+        set = new Set();
+        excludedByTask.set(occ.taskId, set);
+      }
+      set.add(occ.occurrenceDate);
+    }
+
+    const entries: TaskViewEntry[] = [];
+    for (const row of rows) {
+      if (!row.recurrenceRrule || !row.dueAt) {
+        entries.push(row);
+        continue;
+      }
+      const excluded = excludedByTask.get(row.id) ?? new Set<string>();
+      const due = row.dueAt;
+      const seen = new Set<string>();
+      // Overdue current occurrence (before the window) shows as itself.
+      if (due < winStart && !excluded.has(occurrenceDateKey(due))) {
+        entries.push({ ...row, occurrenceDate: occurrenceDateKey(due) });
+        seen.add(occurrenceDateKey(due));
+      }
+      const from = due > winStart ? due : winStart;
+      for (const occ of expandOccurrences(row.recurrenceRrule, due, from, winEnd)) {
+        const key = occurrenceDateKey(occ);
+        if (excluded.has(key) || seen.has(key)) continue;
+        seen.add(key);
+        entries.push({ ...row, dueAt: occ, occurrenceDate: key });
+      }
+    }
+    return entries;
+  }
+
+  /** Batch-load tags/subtasks/checklist for a set of task ids. */
+  async function meta(taskIds: string[]): Promise<TaskMeta> {
+    const result: TaskMeta = { tagIds: new Map(), subtasks: new Map(), checklist: new Map() };
+    if (taskIds.length === 0) return result;
+
+    const [tagRows, subRows, checkRows] = await Promise.all([
+      db
+        .select({ taskId: taskTags.taskId, tagId: taskTags.tagId })
+        .from(taskTags)
+        .where(and(inArray(taskTags.taskId, taskIds), eq(taskTags.workspaceId, scope.workspaceId))),
+      db
+        .select()
+        .from(subtasks)
+        .where(inArray(subtasks.taskId, taskIds))
+        .orderBy(asc(subtasks.sortOrder)),
+      db
+        .select()
+        .from(checklistItems)
+        .where(inArray(checklistItems.taskId, taskIds))
+        .orderBy(asc(checklistItems.sortOrder)),
+    ]);
+    for (const row of tagRows) {
+      const arr = result.tagIds.get(row.taskId) ?? [];
+      arr.push(row.tagId);
+      result.tagIds.set(row.taskId, arr);
+    }
+    for (const row of subRows) {
+      const arr = result.subtasks.get(row.taskId) ?? [];
+      arr.push(row);
+      result.subtasks.set(row.taskId, arr);
+    }
+    for (const row of checkRows) {
+      const arr = result.checklist.get(row.taskId) ?? [];
+      arr.push(row);
+      result.checklist.set(row.taskId, arr);
+    }
+    return result;
+  }
+
+  // -------------------------------------------------------------------------
+  // Mutations
+  // -------------------------------------------------------------------------
+
+  async function create(input: CreateTaskInput): Promise<TaskRow> {
+    let listId: string | null = null;
+    let projectId: string | null = null;
+    if (input.projectId) {
+      const project = await visibleProject(input.projectId);
+      if (!project) throw notFound('Project');
+      projectId = project.id;
+    } else if (input.listId) {
+      const list = await ownedList(input.listId);
+      if (!list) throw notFound('List');
+      listId = list.id;
+    } else {
+      listId = (await inboxList()).id;
+    }
+
+    const sortOrder = input.sortOrder ?? (await nextSortOrder({ listId, projectId }));
+    const rows = await db
+      .insert(tasks)
+      .values({
+        workspaceId: scope.workspaceId,
+        listId,
+        projectId,
+        title: input.title,
+        descriptionMd: input.descriptionMd ?? null,
+        priority: input.priority ?? 'none',
+        dueAt: input.dueAt ? new Date(input.dueAt) : null,
+        startAt: input.startAt ? new Date(input.startAt) : null,
+        isAllDay: input.isAllDay ?? false,
+        tz: input.tz ?? null,
+        isFloating: input.isFloating ?? false,
+        recurrenceRrule: input.recurrenceRrule ?? null,
+        repeatFrom: input.repeatFrom ?? 'due',
+        sortOrder,
+        createdBy: scope.userId,
+      })
+      .returning();
+    const row = rows[0];
+    if (!row) throw new Error('task insert returned no row');
+
+    if (input.tagIds && input.tagIds.length > 0) {
+      await replaceTags(row.id, input.tagIds);
+    }
+    await logTaskActivity(db, {
+      workspaceId: scope.workspaceId,
+      taskId: row.id,
+      actorId: scope.userId,
+      action: 'created',
+    });
+    return row;
+  }
+
+  function statusTransitionSet(
+    from: TaskRow['status'],
+    to: TaskRow['status'],
+    now: Date,
+  ): Partial<TaskRow> {
+    const set: Partial<TaskRow> = { status: to };
+    if (to === 'done' || to === 'wontdo') set.completedAt = now;
+    else set.completedAt = null;
+    return from === to ? {} : set;
+  }
+
+  async function logStatusTransition(
+    taskId: string,
+    from: TaskRow['status'],
+    to: TaskRow['status'],
+  ): Promise<void> {
+    if (from === to) return;
+    const action =
+      to === 'done'
+        ? 'completed'
+        : to === 'wontdo'
+          ? 'wontdo'
+          : from === 'done' || from === 'wontdo'
+            ? 'restarted'
+            : 'status_changed';
+    await logTaskActivity(db, {
+      workspaceId: scope.workspaceId,
+      taskId,
+      actorId: scope.userId,
+      action,
+      meta: { from, to },
+    });
+  }
+
+  async function update(id: string, patch: UpdateTaskInput): Promise<TaskRow> {
+    const row = await mustGetActive(id);
+    const now = new Date();
+    const set: Partial<TaskRow> = {};
+
+    if (patch.title !== undefined) set.title = patch.title;
+    if (patch.descriptionMd !== undefined) set.descriptionMd = patch.descriptionMd;
+    if (patch.priority !== undefined) set.priority = patch.priority;
+    if (patch.dueAt !== undefined) set.dueAt = patch.dueAt === null ? null : new Date(patch.dueAt);
+    if (patch.startAt !== undefined)
+      set.startAt = patch.startAt === null ? null : new Date(patch.startAt);
+    if (patch.isAllDay !== undefined) set.isAllDay = patch.isAllDay;
+    if (patch.tz !== undefined) set.tz = patch.tz;
+    if (patch.isFloating !== undefined) set.isFloating = patch.isFloating;
+    if (patch.recurrenceRrule !== undefined) set.recurrenceRrule = patch.recurrenceRrule;
+    if (patch.repeatFrom !== undefined) set.repeatFrom = patch.repeatFrom;
+    if (patch.sortOrder !== undefined) set.sortOrder = patch.sortOrder;
+
+    if (patch.listId !== undefined) {
+      const list = await ownedList(patch.listId);
+      if (!list) throw notFound('List');
+      set.listId = list.id;
+      set.projectId = null;
+    }
+    if (patch.status !== undefined) {
+      Object.assign(set, statusTransitionSet(row.status, patch.status, now));
+    }
+
+    const updated = Object.keys(set).length > 0 ? await updateRow(id, set) : row;
+    if (patch.tagIds !== undefined) {
+      await replaceTags(id, patch.tagIds);
+    }
+    if (patch.status !== undefined) {
+      await logStatusTransition(id, row.status, patch.status);
+    }
+    return updated;
+  }
+
+  async function complete(id: string): Promise<TaskRow> {
+    const row = await mustGetActive(id);
+    const now = new Date();
+    // Completing a recurring task's checkbox = completing the current occurrence.
+    if (row.recurrenceRrule && row.dueAt) {
+      return actOnOccurrence(id, occurrenceDateKey(row.dueAt), 'completed');
+    }
+    if (row.status === 'done') return row;
+    const updated = await updateRow(id, { status: 'done', completedAt: now });
+    await logStatusTransition(id, row.status, 'done');
+    return updated;
+  }
+
+  async function wontdo(id: string): Promise<TaskRow> {
+    const row = await mustGetActive(id);
+    if (row.status === 'wontdo') return row;
+    const updated = await updateRow(id, { status: 'wontdo', completedAt: new Date() });
+    await logStatusTransition(id, row.status, 'wontdo');
+    return updated;
+  }
+
+  async function restart(id: string): Promise<TaskRow> {
+    const row = await mustGetActive(id);
+    if (row.status === 'open') return row;
+    const updated = await updateRow(id, { status: 'open', completedAt: null });
+    await logStatusTransition(id, row.status, 'open');
+    return updated;
+  }
+
+  async function softDelete(id: string): Promise<TaskRow> {
+    const row = await mustGetActive(id);
+    const updated = await updateRow(id, { deletedAt: new Date() });
+    await logTaskActivity(db, {
+      workspaceId: scope.workspaceId,
+      taskId: row.id,
+      actorId: scope.userId,
+      action: 'deleted',
+    });
+    return updated;
+  }
+
+  async function restore(id: string): Promise<TaskRow> {
+    const row = await byId(id);
+    if (!row || !row.deletedAt) throw notFound('Task');
+    const updated = await updateRow(id, { deletedAt: null });
+    await logTaskActivity(db, {
+      workspaceId: scope.workspaceId,
+      taskId: row.id,
+      actorId: scope.userId,
+      action: 'restored',
+    });
+    return updated;
+  }
+
+  // -------------------------------------------------------------------------
+  // Recurrence occurrences
+  // -------------------------------------------------------------------------
+
+  async function actOnOccurrence(
+    id: string,
+    dateKey: string,
+    mode: 'completed' | 'skipped',
+  ): Promise<TaskRow> {
+    const row = await mustGetActive(id);
+    if (!row.recurrenceRrule || !row.dueAt) {
+      throw new DomainError(409, 'conflict', 'Task is not recurring');
+    }
+    const now = new Date();
+    const occurrence = withUtcTimeOfDay(new Date(`${dateKey}T00:00:00.000Z`), row.dueAt);
+
+    const inserted = await db
+      .insert(taskOccurrences)
+      .values({
+        workspaceId: scope.workspaceId,
+        taskId: row.id,
+        occurrenceDate: dateKey,
+        status: mode,
+        completedAt: mode === 'completed' ? now : null,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (!inserted[0]) {
+      throw new DomainError(409, 'conflict', 'Occurrence already completed or skipped');
+    }
+
+    const occRows = await db
+      .select({ occurrenceDate: taskOccurrences.occurrenceDate })
+      .from(taskOccurrences)
+      .where(eq(taskOccurrences.taskId, row.id));
+    const excluded = new Set(occRows.map((o) => o.occurrenceDate));
+
+    const next = advanceDueDate({
+      rruleText: row.recurrenceRrule,
+      repeatFrom: row.repeatFrom,
+      dueAt: row.dueAt,
+      occurrence,
+      // Skips advance relative to the skipped occurrence, not wall clock.
+      completedAt: mode === 'completed' ? now : occurrence,
+      excludedDateKeys: excluded,
+    });
+
+    const updated = next
+      ? await updateRow(id, { dueAt: next, status: 'open', completedAt: null })
+      : await updateRow(id, { status: 'done', completedAt: now });
+
+    await logTaskActivity(db, {
+      workspaceId: scope.workspaceId,
+      taskId: row.id,
+      actorId: scope.userId,
+      action: mode === 'completed' ? 'occurrence_completed' : 'occurrence_skipped',
+      meta: { date: dateKey, nextDueAt: next ? next.toISOString() : null },
+    });
+    return updated;
+  }
+
+  // -------------------------------------------------------------------------
+  // Batch + reorder
+  // -------------------------------------------------------------------------
+
+  async function batch(input: BatchTaskInput, opts: ViewOptions): Promise<string[]> {
+    const rows = await db
+      .select()
+      .from(tasks)
+      .where(and(inArray(tasks.id, input.ids), active()));
+    if (rows.length === 0) return [];
+    const now = new Date();
+
+    switch (input.op) {
+      case 'postpone': {
+        for (const row of rows) {
+          if (!row.dueAt) continue;
+          const timeOfDay = localTimeOfDayMs(opts.tz, row.dueAt);
+          const nextDue = utcInstantForLocalDate(opts.tz, input.toDate, timeOfDay);
+          await updateRow(row.id, { dueAt: nextDue });
+          await logTaskActivity(db, {
+            workspaceId: scope.workspaceId,
+            taskId: row.id,
+            actorId: scope.userId,
+            action: 'postponed',
+            meta: { from: row.dueAt.toISOString(), to: nextDue.toISOString() },
+          });
+        }
+        break;
+      }
+      case 'edit': {
+        for (const row of rows) {
+          const set: Partial<TaskRow> = {};
+          if (input.patch.priority !== undefined) set.priority = input.patch.priority;
+          if (input.patch.dueAt !== undefined)
+            set.dueAt = input.patch.dueAt === null ? null : new Date(input.patch.dueAt);
+          if (input.patch.status !== undefined) {
+            Object.assign(set, statusTransitionSet(row.status, input.patch.status, now));
+          }
+          if (Object.keys(set).length > 0) await updateRow(row.id, set);
+          if (input.patch.status !== undefined) {
+            await logStatusTransition(row.id, row.status, input.patch.status);
+          }
+        }
+        break;
+      }
+      case 'move': {
+        const list = await ownedList(input.listId);
+        if (!list) throw notFound('List');
+        for (const row of rows) {
+          await updateRow(row.id, { listId: list.id, projectId: null });
+          await logTaskActivity(db, {
+            workspaceId: scope.workspaceId,
+            taskId: row.id,
+            actorId: scope.userId,
+            action: 'moved',
+            meta: { toListId: list.id },
+          });
+        }
+        break;
+      }
+    }
+    return rows.map((r) => r.id);
+  }
+
+  async function rebalanceContainer(row: TaskRow): Promise<void> {
+    const homeCond = row.listId
+      ? eq(tasks.listId, row.listId)
+      : eq(tasks.projectId, row.projectId ?? '');
+    const siblings = await db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(and(eq(tasks.workspaceId, scope.workspaceId), homeCond, isNull(tasks.deletedAt)))
+      .orderBy(asc(tasks.sortOrder), asc(tasks.createdAt));
+    const orders = rebalancedSortOrders(siblings.length);
+    for (let i = 0; i < siblings.length; i += 1) {
+      const sibling = siblings[i];
+      const order = orders[i];
+      if (!sibling || order === undefined) continue;
+      await db.update(tasks).set({ sortOrder: order }).where(eq(tasks.id, sibling.id));
+    }
+  }
+
+  async function reorder(id: string, ref: ReorderInput): Promise<TaskRow> {
+    const moved = await mustGetActive(id);
+    const load = async (refId: string): Promise<TaskRow> => {
+      const row = await firstOrNull(and(eq(tasks.id, refId), active()) as SQL);
+      if (!row) throw notFound('Task');
+      return row;
+    };
+    let above = ref.afterId ? await load(ref.afterId) : null;
+    let below = ref.beforeId ? await load(ref.beforeId) : null;
+
+    if (needsRebalance(above?.sortOrder ?? null, below?.sortOrder ?? null)) {
+      await rebalanceContainer(moved);
+      above = ref.afterId ? await load(ref.afterId) : null;
+      below = ref.beforeId ? await load(ref.beforeId) : null;
+    }
+    const sortOrder = midpointSort(above?.sortOrder ?? null, below?.sortOrder ?? null);
+    return updateRow(id, { sortOrder });
+  }
+
+  // -------------------------------------------------------------------------
+  // Sidebar counts
+  // -------------------------------------------------------------------------
+
+  async function sidebarCounts(opts: ViewOptions): Promise<SidebarCountsResult> {
+    const win = windows(opts);
+    const openCond = open();
+
+    const [todayRows, next7Rows, perListRows, perProjectRows, perTagRows, inboxRows] =
+      await Promise.all([
+        db
+          .select({ n: count() })
+          .from(tasks)
+          .where(and(openCond, isNotNull(tasks.dueAt), lte(tasks.dueAt, win.endToday))),
+        db
+          .select({ n: count() })
+          .from(tasks)
+          .where(and(openCond, isNotNull(tasks.dueAt), lte(tasks.dueAt, win.endNext7))),
+        db
+          .select({ listId: tasks.listId, n: count() })
+          .from(tasks)
+          .where(and(openCond, isNotNull(tasks.listId)))
+          .groupBy(tasks.listId),
+        db
+          .select({ projectId: tasks.projectId, n: count() })
+          .from(tasks)
+          .where(and(openCond, isNotNull(tasks.projectId)))
+          .groupBy(tasks.projectId),
+        db
+          .select({ tagId: taskTags.tagId, n: count() })
+          .from(taskTags)
+          .innerJoin(tasks, eq(taskTags.taskId, tasks.id))
+          .innerJoin(tags, eq(taskTags.tagId, tags.id))
+          .where(and(openCond, eq(tags.ownerUserId, scope.userId)))
+          .groupBy(taskTags.tagId),
+        db
+          .select({ id: lists.id })
+          .from(lists)
+          .where(
+            and(
+              eq(lists.workspaceId, scope.workspaceId),
+              eq(lists.ownerUserId, scope.userId),
+              eq(lists.isInbox, true),
+              isNull(lists.deletedAt),
+            ),
+          )
+          .limit(1),
+      ]);
+
+    const perList: Record<string, number> = {};
+    for (const row of perListRows) if (row.listId) perList[row.listId] = row.n;
+    const perProject: Record<string, number> = {};
+    for (const row of perProjectRows) if (row.projectId) perProject[row.projectId] = row.n;
+    const perTag: Record<string, number> = {};
+    for (const row of perTagRows) perTag[row.tagId] = row.n;
+    const inboxId = inboxRows[0]?.id;
+
+    return {
+      today: todayRows[0]?.n ?? 0,
+      next7: next7Rows[0]?.n ?? 0,
+      inbox: inboxId ? (perList[inboxId] ?? 0) : 0,
+      perList,
+      perProject,
+      perTag,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Subtasks & checklist
+  // -------------------------------------------------------------------------
+
+  async function subtaskDepth(subtaskId: string | null): Promise<number> {
+    let depth = 0;
+    let current = subtaskId;
+    while (current && depth <= MAX_SUBTASK_DEPTH) {
+      const rows = await db
+        .select({ parent: subtasks.parentSubtaskId })
+        .from(subtasks)
+        .where(eq(subtasks.id, current))
+        .limit(1);
+      const row = rows[0];
+      if (!row) break;
+      depth += 1;
+      current = row.parent;
+    }
+    return depth;
+  }
+
+  async function mustGetSubtask(taskId: string, subtaskId: string): Promise<SubtaskRow> {
+    const rows = await db
+      .select()
+      .from(subtasks)
+      .where(
+        and(
+          eq(subtasks.id, subtaskId),
+          eq(subtasks.taskId, taskId),
+          eq(subtasks.workspaceId, scope.workspaceId),
+        ),
+      )
+      .limit(1);
+    const row = rows[0];
+    if (!row) throw notFound('Subtask');
+    return row;
+  }
+
+  async function createSubtask(
+    taskId: string,
+    input: { title: string; parentSubtaskId?: string },
+  ): Promise<SubtaskRow> {
+    await mustGetActive(taskId);
+    if (input.parentSubtaskId) {
+      const parent = await mustGetSubtask(taskId, input.parentSubtaskId);
+      const depth = await subtaskDepth(parent.id);
+      if (depth >= MAX_SUBTASK_DEPTH) {
+        throw new DomainError(409, 'conflict', `Subtasks nest at most ${MAX_SUBTASK_DEPTH} levels`);
+      }
+    }
+    const maxRows = await db
+      .select({ maxSort: max(subtasks.sortOrder) })
+      .from(subtasks)
+      .where(eq(subtasks.taskId, taskId));
+    const rows = await db
+      .insert(subtasks)
+      .values({
+        taskId,
+        workspaceId: scope.workspaceId,
+        title: input.title,
+        parentSubtaskId: input.parentSubtaskId ?? null,
+        sortOrder: (maxRows[0]?.maxSort ?? 0) + 1,
+      })
+      .returning();
+    const row = rows[0];
+    if (!row) throw new Error('subtask insert returned no row');
+    return row;
+  }
+
+  async function updateSubtask(
+    taskId: string,
+    subtaskId: string,
+    patch: { title?: string; isDone?: boolean; parentSubtaskId?: string | null; sortOrder?: number },
+  ): Promise<SubtaskRow> {
+    await mustGetActive(taskId);
+    await mustGetSubtask(taskId, subtaskId);
+    const set: Partial<SubtaskRow> = {};
+    if (patch.title !== undefined) set.title = patch.title;
+    if (patch.isDone !== undefined) set.isDone = patch.isDone;
+    if (patch.sortOrder !== undefined) set.sortOrder = patch.sortOrder;
+    if (patch.parentSubtaskId !== undefined) {
+      if (patch.parentSubtaskId !== null) {
+        if (patch.parentSubtaskId === subtaskId) {
+          throw new DomainError(409, 'conflict', 'A subtask cannot be its own parent');
+        }
+        const parent = await mustGetSubtask(taskId, patch.parentSubtaskId);
+        // reject cycles: walk up from the new parent
+        let cursor: string | null = parent.parentSubtaskId;
+        while (cursor) {
+          if (cursor === subtaskId) {
+            throw new DomainError(409, 'conflict', 'Subtask nesting cycle');
+          }
+          const rows: { parent: string | null }[] = await db
+            .select({ parent: subtasks.parentSubtaskId })
+            .from(subtasks)
+            .where(eq(subtasks.id, cursor))
+            .limit(1);
+          cursor = rows[0]?.parent ?? null;
+        }
+        const depth = await subtaskDepth(parent.id);
+        if (depth >= MAX_SUBTASK_DEPTH) {
+          throw new DomainError(409, 'conflict', `Subtasks nest at most ${MAX_SUBTASK_DEPTH} levels`);
+        }
+      }
+      set.parentSubtaskId = patch.parentSubtaskId;
+    }
+    const rows = await db
+      .update(subtasks)
+      .set(set)
+      .where(and(eq(subtasks.id, subtaskId), eq(subtasks.taskId, taskId)))
+      .returning();
+    const row = rows[0];
+    if (!row) throw notFound('Subtask');
+    return row;
+  }
+
+  async function deleteSubtask(taskId: string, subtaskId: string): Promise<void> {
+    await mustGetActive(taskId);
+    await mustGetSubtask(taskId, subtaskId);
+    await db.delete(subtasks).where(and(eq(subtasks.id, subtaskId), eq(subtasks.taskId, taskId)));
+  }
+
+  async function mustGetChecklistItem(taskId: string, itemId: string): Promise<ChecklistItemRow> {
+    const rows = await db
+      .select()
+      .from(checklistItems)
+      .where(
+        and(
+          eq(checklistItems.id, itemId),
+          eq(checklistItems.taskId, taskId),
+          eq(checklistItems.workspaceId, scope.workspaceId),
+        ),
+      )
+      .limit(1);
+    const row = rows[0];
+    if (!row) throw notFound('Checklist item');
+    return row;
+  }
+
+  async function createChecklistItem(taskId: string, text: string): Promise<ChecklistItemRow> {
+    await mustGetActive(taskId);
+    const maxRows = await db
+      .select({ maxSort: max(checklistItems.sortOrder) })
+      .from(checklistItems)
+      .where(eq(checklistItems.taskId, taskId));
+    const rows = await db
+      .insert(checklistItems)
+      .values({
+        taskId,
+        workspaceId: scope.workspaceId,
+        text,
+        sortOrder: (maxRows[0]?.maxSort ?? 0) + 1,
+      })
+      .returning();
+    const row = rows[0];
+    if (!row) throw new Error('checklist insert returned no row');
+    return row;
+  }
+
+  async function updateChecklistItem(
+    taskId: string,
+    itemId: string,
+    patch: { text?: string; isDone?: boolean; sortOrder?: number },
+  ): Promise<ChecklistItemRow> {
+    await mustGetActive(taskId);
+    await mustGetChecklistItem(taskId, itemId);
+    const set: Partial<ChecklistItemRow> = {};
+    if (patch.text !== undefined) set.text = patch.text;
+    if (patch.isDone !== undefined) set.isDone = patch.isDone;
+    if (patch.sortOrder !== undefined) set.sortOrder = patch.sortOrder;
+    const rows = await db
+      .update(checklistItems)
+      .set(set)
+      .where(and(eq(checklistItems.id, itemId), eq(checklistItems.taskId, taskId)))
+      .returning();
+    const row = rows[0];
+    if (!row) throw notFound('Checklist item');
+    return row;
+  }
+
+  async function deleteChecklistItem(taskId: string, itemId: string): Promise<void> {
+    await mustGetActive(taskId);
+    await mustGetChecklistItem(taskId, itemId);
+    await db
+      .delete(checklistItems)
+      .where(and(eq(checklistItems.id, itemId), eq(checklistItems.taskId, taskId)));
+  }
+
+  return {
+    byId,
+    mustGetActive,
+    inboxList,
+    view,
+    meta,
+    create,
+    update,
+    complete,
+    wontdo,
+    restart,
+    softDelete,
+    restore,
+    actOnOccurrence,
+    batch,
+    reorder,
+    sidebarCounts,
+    createSubtask,
+    updateSubtask,
+    deleteSubtask,
+    createChecklistItem,
+    updateChecklistItem,
+    deleteChecklistItem,
+  };
+}

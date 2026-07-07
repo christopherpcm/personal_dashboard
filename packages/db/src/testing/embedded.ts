@@ -69,9 +69,9 @@ export async function startTestDb(databaseName = 'flowtick_test'): Promise<TestD
       password: 'postgres',
       port,
       persistent: false,
-      // Force UTF8: Windows initdb defaults to WIN1252, which rejects emoji
-      // (habit icons, list emoji) with "no equivalent in encoding" errors.
-      initdbFlags: ['--encoding=UTF8', '--locale=C'],
+      // Windows initdb defaults to the OS locale (e.g. WIN1252), which cannot
+      // store emoji (list icons, tag names). Force UTF8 like production.
+      initdbFlags: ['--encoding=UTF8', '--no-locale'],
     });
     await pg.initialise();
     await pg.start();

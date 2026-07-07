@@ -33,6 +33,8 @@ export function App() {
           <Route path="/next7" element={<AppShell viewKind="next7" />} />
           <Route path="/inbox" element={<AppShell viewKind="inbox" />} />
           <Route path="/list/:listId" element={<AppShell viewKind="list" />} />
+          <Route path="/tag/:tagId" element={<AppShell viewKind="tag" />} />
+          <Route path="/filter/:filterId" element={<AppShell viewKind="filter" />} />
           <Route path="/project/:projectId" element={<AppShell viewKind="project" />} />
           <Route path="/completed" element={<AppShell viewKind="completed" />} />
           <Route path="/trash" element={<AppShell viewKind="trash" />} />

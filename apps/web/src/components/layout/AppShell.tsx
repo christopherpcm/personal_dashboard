@@ -1,10 +1,8 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 
 import { useAuth } from '../../auth/AuthContext';
 import type { TaskView } from '../../data/types';
-import { connectEvents } from '../../lib/sse/events';
+import { useLiveInvalidation } from '../../data/useLiveInvalidation';
 import { DetailPanel } from '../detail/DetailPanel';
 import { MainView } from '../main/MainView';
 import { OfflineBanner } from '../OfflineBanner';
@@ -15,22 +13,21 @@ import { Sidebar } from '../sidebar/Sidebar';
 export function AppShell({ viewKind }: { viewKind: TaskView['kind'] }) {
   const params = useParams();
   const { offline } = useAuth();
-  const queryClient = useQueryClient();
 
-  // SSE lifecycle — resilient to a missing backend (capped quiet retries),
-  // so we connect whenever the shell is mounted and online.
-  useEffect(() => {
-    if (offline) return;
-    const conn = connectEvents({ queryClient });
-    return () => conn.close();
-  }, [offline, queryClient]);
+  // SSE lifecycle — targeted TanStack Query invalidation per event type;
+  // resilient to a missing backend (capped quiet retries inside).
+  useLiveInvalidation(!offline);
 
   const view: TaskView =
     viewKind === 'list'
       ? { kind: 'list', listId: params.listId ?? '' }
       : viewKind === 'project'
         ? { kind: 'project', projectId: params.projectId ?? '' }
-        : ({ kind: viewKind } as TaskView);
+        : viewKind === 'tag'
+          ? { kind: 'tag', tagId: params.tagId ?? '' }
+          : viewKind === 'filter'
+            ? { kind: 'filter', filterId: params.filterId ?? '' }
+            : ({ kind: viewKind } as TaskView);
 
   return (
     <div className="flex h-full flex-col">

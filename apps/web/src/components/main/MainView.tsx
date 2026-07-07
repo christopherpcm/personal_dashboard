@@ -1,8 +1,8 @@
 import { ArrowUpDown, Ellipsis, Lightbulb, PanelLeftClose } from 'lucide-react';
 import { isSameDay, isTomorrow, startOfDay } from 'date-fns';
 
-import { useLists, useProjects, useTasks } from '../../data/hooks';
-import type { List, Task, TaskView } from '../../data/types';
+import { useFilters, useLists, useProjects, useTags, useTasks } from '../../data/hooks';
+import type { Filter, List, Tag, Task, TaskView } from '../../data/types';
 import { QuickAdd } from './QuickAdd';
 import { TaskGroup } from './TaskGroup';
 import type { TaskGroupModel } from './TaskGroup';
@@ -12,15 +12,23 @@ function isDone(t: Task) {
   return t.status === 'done' || t.status === 'wontdo';
 }
 
-function byDue(a: Task, b: Task): number {
-  if (a.dueAt && b.dueAt) return a.dueAt.localeCompare(b.dueAt);
-  if (a.dueAt) return -1;
-  if (b.dueAt) return 1;
-  return a.sortOrder - b.sortOrder;
+/** Views where the backend expands recurring occurrences (duplicate task ids). */
+function hasOccurrenceExpansion(view: TaskView): boolean {
+  return view.kind === 'today' || view.kind === 'next7';
 }
 
 function groupTasks(tasks: Task[], view: TaskView): TaskGroupModel[] {
-  if (view.kind === 'trash') return [];
+  if (view.kind === 'trash') {
+    return [
+      {
+        id: 'trash',
+        label: 'Trash',
+        dimmed: true,
+        trashMode: true,
+        tasks: [...tasks].sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? '')),
+      },
+    ];
+  }
   if (view.kind === 'completed') {
     return [
       {
@@ -35,7 +43,8 @@ function groupTasks(tasks: Task[], view: TaskView): TaskGroupModel[] {
   }
 
   const now = new Date();
-  const open = tasks.filter((t) => !isDone(t)).sort(byDue);
+  // Keep the server's sort_order within buckets so drag-to-reorder sticks.
+  const open = tasks.filter((t) => !isDone(t));
   const done = tasks
     .filter(isDone)
     .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''));
@@ -52,26 +61,46 @@ function groupTasks(tasks: Task[], view: TaskView): TaskGroupModel[] {
   );
   const noDate = open.filter((t) => !t.dueAt);
 
+  // Reorder is meaningful where entries are unique tasks in manual order.
+  const sortable = !hasOccurrenceExpansion(view);
+
   const groups: TaskGroupModel[] = [
     { id: 'overdue', label: 'Overdue', tasks: overdue, postponable: true },
-    { id: 'today', label: 'Today', tasks: today },
+    { id: 'today', label: 'Today', tasks: today, sortable },
   ];
   if (view.kind !== 'today') {
     groups.push(
-      { id: 'tomorrow', label: 'Tomorrow', tasks: tomorrow },
-      { id: 'later', label: view.kind === 'next7' ? 'Next 7 Days' : 'Upcoming', tasks: later },
+      { id: 'tomorrow', label: 'Tomorrow', tasks: tomorrow, sortable },
+      {
+        id: 'later',
+        label: view.kind === 'next7' ? 'Next 7 Days' : 'Upcoming',
+        tasks: later,
+        sortable,
+      },
     );
   }
-  if (view.kind === 'inbox' || view.kind === 'list' || view.kind === 'project') {
+  if (
+    view.kind === 'inbox' ||
+    view.kind === 'list' ||
+    view.kind === 'project' ||
+    view.kind === 'tag' ||
+    view.kind === 'filter'
+  ) {
     groups.push(
-      { id: 'nodate', label: 'No Date', tasks: noDate },
+      { id: 'nodate', label: 'No Date', tasks: noDate, sortable },
       { id: 'completed', label: 'Completed', tasks: done, dimmed: true },
     );
   }
   return groups;
 }
 
-function viewTitle(view: TaskView, lists: List[], projectName?: string): string {
+function viewTitle(
+  view: TaskView,
+  lists: List[],
+  tags: Tag[],
+  filters: Filter[],
+  projectName?: string,
+): string {
   switch (view.kind) {
     case 'today':
       return 'Today';
@@ -83,6 +112,10 @@ function viewTitle(view: TaskView, lists: List[], projectName?: string): string 
       return lists.find((l) => l.id === view.listId)?.name ?? 'List';
     case 'project':
       return projectName ?? 'Project';
+    case 'tag':
+      return `#${tags.find((t) => t.id === view.tagId)?.name ?? 'Tag'}`;
+    case 'filter':
+      return filters.find((f) => f.id === view.filterId)?.name ?? 'Filter';
     case 'completed':
       return 'Completed';
     case 'trash':
@@ -96,6 +129,10 @@ function viewId(view: TaskView): string {
       return `list:${view.listId}`;
     case 'project':
       return `project:${view.projectId}`;
+    case 'tag':
+      return `tag:${view.tagId}`;
+    case 'filter':
+      return `filter:${view.filterId}`;
     default:
       return view.kind;
   }
@@ -105,12 +142,14 @@ function viewId(view: TaskView): string {
 export function MainView({ view }: { view: TaskView }) {
   const { data: tasks, isLoading } = useTasks(view);
   const { data: lists } = useLists();
+  const { data: tags } = useTags();
+  const { data: filters } = useFilters();
   const { data: projects } = useProjects();
 
   const allLists = lists ?? [];
   const projectName =
     view.kind === 'project' ? projects?.find((p) => p.id === view.projectId)?.name : undefined;
-  const title = viewTitle(view, allLists, projectName);
+  const title = viewTitle(view, allLists, tags ?? [], filters ?? [], projectName);
   const groups = groupTasks(tasks ?? [], view);
   const isEmpty = !isLoading && groups.every((g) => g.tasks.length === 0);
 
@@ -120,6 +159,8 @@ export function MainView({ view }: { view: TaskView }) {
       ? (allLists.find((l) => l.id === view.listId) ?? null)
       : (allLists.find((l) => l.isInbox) ?? null);
   const showQuickAdd = view.kind !== 'completed' && view.kind !== 'trash';
+  // Adding from a tag view pre-applies that tag (TickTick behavior).
+  const defaultTagIds = view.kind === 'tag' ? [view.tagId] : [];
 
   return (
     <main className="relative flex h-full min-w-0 flex-1 flex-col bg-canvas">
@@ -144,7 +185,11 @@ export function MainView({ view }: { view: TaskView }) {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
         {showQuickAdd && targetList && (
-          <QuickAdd targetListId={targetList.id} targetListName={targetList.name} />
+          <QuickAdd
+            targetListId={targetList.id}
+            targetListName={targetList.name}
+            defaultTagIds={defaultTagIds}
+          />
         )}
 
         {groups.map((g) => (

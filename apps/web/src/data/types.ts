@@ -1,4 +1,4 @@
-/** Frontend view-model types for Wave 0. Wave 1 aligns these with packages/shared. */
+/** Frontend view-model types, aligned with the `/v1` task-domain JSON (Wave 1). */
 
 export type Priority = 'none' | 'low' | 'med' | 'high';
 export type TaskStatus = 'open' | 'in_progress' | 'review' | 'done' | 'wontdo';
@@ -15,11 +15,18 @@ export interface Task {
   /** exactly one of listId | projectId is set */
   listId?: string;
   projectId?: string;
+  /** RRULE text when the task recurs. */
+  recurrenceRrule?: string;
+  repeatFrom?: 'due' | 'completion';
+  /** Set on entries expanded from a recurring rule ("YYYY-MM-DD"). */
+  occurrenceDate?: string;
   tagIds: string[];
   subtasks: Subtask[];
   checklist: ChecklistItem[];
   sortOrder: number;
   completedAt?: string;
+  /** Set when the task sits in the Trash. */
+  deletedAt?: string;
   createdAt: string;
 }
 
@@ -27,12 +34,15 @@ export interface Subtask {
   id: string;
   title: string;
   isDone: boolean;
+  parentSubtaskId?: string;
+  sortOrder: number;
 }
 
 export interface ChecklistItem {
   id: string;
   text: string;
   isDone: boolean;
+  sortOrder: number;
 }
 
 export interface List {
@@ -40,7 +50,14 @@ export interface List {
   name: string;
   color: string;
   emoji?: string;
+  folderId?: string;
   isInbox: boolean;
+  sortOrder: number;
+}
+
+export interface Folder {
+  id: string;
+  name: string;
   sortOrder: number;
 }
 
@@ -55,11 +72,26 @@ export interface Tag {
   id: string;
   name: string;
   color: string;
+  parentTagId?: string;
 }
+
+/** Custom smart-list rules (mirrors @flowtick/shared filterRulesSchema). */
+export interface FilterRules {
+  combinator: 'and' | 'or';
+  conditions: FilterCondition[];
+}
+
+export type FilterCondition =
+  | { field: 'list'; listIds: string[] }
+  | { field: 'tag'; tagIds: string[] }
+  | { field: 'priority'; priorities: Priority[] }
+  | { field: 'date'; preset: 'today' | 'tomorrow' | 'next7' | 'overdue' | 'nodate' }
+  | { field: 'keyword'; keyword: string };
 
 export interface Filter {
   id: string;
   name: string;
+  rules: FilterRules;
 }
 
 /** Smart-list style views the sidebar exposes. */
@@ -69,6 +101,8 @@ export type TaskView =
   | { kind: 'inbox' }
   | { kind: 'list'; listId: string }
   | { kind: 'project'; projectId: string }
+  | { kind: 'tag'; tagId: string }
+  | { kind: 'filter'; filterId: string }
   | { kind: 'completed' }
   | { kind: 'trash' };
 
@@ -78,4 +112,5 @@ export interface SidebarCounts {
   inbox: number;
   perList: Record<string, number>;
   perProject: Record<string, number>;
+  perTag: Record<string, number>;
 }

@@ -1,6 +1,16 @@
+import {
+  DndContext,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import { SortableContext, arrayMove, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { format } from 'date-fns';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
-import { usePostponeTasks } from '../../data/hooks';
+import { usePostponeTasks, useReorderTask } from '../../data/hooks';
 import type { List, Task } from '../../data/types';
 import { useUiStore } from '../../store/uiStore';
 import { TaskRow } from './TaskRow';
@@ -13,6 +23,10 @@ export interface TaskGroupModel {
   postponable?: boolean;
   /** Completed group renders dimmed. */
   dimmed?: boolean;
+  /** Rows can be dragged to reorder (persists via sort_order midpoints). */
+  sortable?: boolean;
+  /** Trash view: restore affordance instead of checkboxes. */
+  trashMode?: boolean;
 }
 
 export function TaskGroup({
@@ -28,8 +42,28 @@ export function TaskGroup({
   const collapsed = useUiStore((s) => !!s.collapsedGroups[key]);
   const toggleGroup = useUiStore((s) => s.toggleGroup);
   const postpone = usePostponeTasks();
+  const reorder = useReorderTask();
+
+  // Require a small drag distance so plain clicks still select the task.
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
   if (group.tasks.length === 0) return null;
+
+  function onDragEnd(e: DragEndEvent) {
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
+    const ids = group.tasks.map((t) => t.id);
+    const from = ids.indexOf(String(active.id));
+    const to = ids.indexOf(String(over.id));
+    if (from < 0 || to < 0) return;
+    const next = arrayMove(ids, from, to);
+    const at = next.indexOf(String(active.id));
+    reorder.mutate({
+      id: String(active.id),
+      afterId: at > 0 ? next[at - 1] : undefined,
+      beforeId: at < next.length - 1 ? next[at + 1] : undefined,
+    });
+  }
 
   return (
     <section className="mb-1">
@@ -50,7 +84,7 @@ export function TaskGroup({
             onClick={() =>
               postpone.mutate({
                 ids: group.tasks.map((t) => t.id),
-                toDateIso: new Date().toISOString(),
+                toDate: format(new Date(), 'yyyy-MM-dd'),
               })
             }
             className="ml-auto text-[13px] text-accent hover:text-accent-hover"
@@ -61,14 +95,26 @@ export function TaskGroup({
       </div>
 
       {!collapsed && (
-        <div>
-          {group.tasks.map((t, i) => (
-            <div key={t.id}>
-              <TaskRow task={t} lists={lists} />
-              {i < group.tasks.length - 1 && <div className="ml-10 border-t border-border/60" />}
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+          <SortableContext
+            items={group.tasks.map((t) => t.id)}
+            strategy={verticalListSortingStrategy}
+          >
+            <div>
+              {group.tasks.map((t, i) => (
+                <div key={t.occurrenceDate ? `${t.id}:${t.occurrenceDate}` : t.id}>
+                  <TaskRow
+                    task={t}
+                    lists={lists}
+                    sortable={!!group.sortable}
+                    trashMode={!!group.trashMode}
+                  />
+                  {i < group.tasks.length - 1 && <div className="ml-10 border-t border-border/60" />}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          </SortableContext>
+        </DndContext>
       )}
     </section>
   );
