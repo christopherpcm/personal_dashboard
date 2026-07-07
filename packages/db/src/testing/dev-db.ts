@@ -25,6 +25,11 @@ async function main(): Promise<void> {
     password: 'postgres',
     port: PORT,
     persistent: true,
+    // Windows initdb defaults to the OS locale (e.g. WIN1252), which cannot
+    // store emoji (list icons, tag names). Force UTF8 like production.
+    // Only takes effect on a fresh data dir — delete .embedded-postgres/dev
+    // to re-initialise an old WIN1252 dev database.
+    initdbFlags: ['--encoding=UTF8', '--no-locale'],
   });
 
   if (!initialised) {

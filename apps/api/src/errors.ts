@@ -32,8 +32,21 @@ export function onError(err: Error, c: Context): Response {
   if (err instanceof z.ZodError) {
     return c.json(envelope('invalid_request', formatZodError(err)), 400);
   }
+  // Malformed uuid/enum text reaching Postgres (e.g. GET /v1/tasks/not-a-uuid)
+  // is a caller mistake, not a server fault. 22P02 = invalid_text_representation.
+  if (isPgInvalidTextError(err)) {
+    return c.json(envelope('invalid_request', 'Malformed identifier in request'), 400);
+  }
   console.error('[api] unhandled error:', err);
   return c.json(envelope('internal', 'Internal server error'), 500);
+}
+
+function isPgInvalidTextError(err: unknown): boolean {
+  for (let cursor = err, depth = 0; cursor && depth < 5; depth += 1) {
+    if (typeof cursor === 'object' && 'code' in cursor && cursor.code === '22P02') return true;
+    cursor = (cursor as { cause?: unknown }).cause;
+  }
+  return false;
 }
 
 function formatZodError(err: z.ZodError): string {
