@@ -127,12 +127,15 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
 
   const createWorkspace = useCallback(
     async (name: string) => {
-      const ws = await apiFetch<{ id: string; name: string }>('/v1/workspaces', {
-        method: 'POST',
-        body: { name },
-        skipWorkspaceHeader: true,
-      });
-      setWorkspaces([{ id: ws.id, name: ws.name, role: 'global_admin' }]);
+      const res = await apiFetch<{ workspace: { id: string; name: string; role: string } }>(
+        '/v1/workspaces',
+        {
+          method: 'POST',
+          body: { name },
+          skipWorkspaceHeader: true,
+        },
+      );
+      setWorkspaces([{ id: res.workspace.id, name: res.workspace.name, role: 'global_admin' }]);
       setNeedsWorkspace(false);
     },
     [setWorkspaces],

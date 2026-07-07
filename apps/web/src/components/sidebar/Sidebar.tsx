@@ -10,8 +10,11 @@ import {
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 
-import { useLists, useProjects, useSidebarCounts } from '../../data/hooks';
+import { useProjects, useSidebarCounts } from '../../data/hooks';
 import { useWorkspaceStore } from '../../store/workspaceStore';
+import { SidebarFilters } from './SidebarFilters';
+import { SidebarLists } from './SidebarLists';
+import { SidebarTags } from './SidebarTags';
 
 function Row({
   to,
@@ -51,17 +54,8 @@ function SectionHeader({ label }: { label: string }) {
   );
 }
 
-function EmptyHint({ text }: { text: string }) {
-  return (
-    <div className="mx-1 rounded bg-surface px-3 py-3 text-xs leading-relaxed text-faint">
-      {text}
-    </div>
-  );
-}
-
 /** Zone 2 — list sidebar (~280px). */
 export function Sidebar() {
-  const { data: lists } = useLists();
   const { data: projects } = useProjects();
   const { data: counts } = useSidebarCounts();
   const workspaces = useWorkspaceStore((s) => s.workspaces);
@@ -69,7 +63,6 @@ export function Sidebar() {
   const setActiveWorkspace = useWorkspaceStore((s) => s.setActiveWorkspace);
 
   const activeWs = workspaces.find((w) => w.id === activeWorkspaceId);
-  const userLists = (lists ?? []).filter((l) => !l.isInbox);
   const dayOfMonth = new Date().getDate();
 
   return (
@@ -97,18 +90,8 @@ export function Sidebar() {
 
         <div className="mx-2.5 my-3 border-t border-border" />
 
-        {/* Lists */}
-        <SectionHeader label="Lists" />
-        {userLists.map((l) => (
-          <Row
-            key={l.id}
-            to={`/list/${l.id}`}
-            icon={<ListIcon size={17} />}
-            label={l.name}
-            colorDot={l.color}
-            count={counts?.perList[l.id] ?? 0}
-          />
-        ))}
+        {/* Lists (folders + CRUD live in SidebarLists) */}
+        <SidebarLists />
 
         {/* Projects — our addition, below Lists */}
         <SectionHeader label="Projects" />
@@ -123,13 +106,11 @@ export function Sidebar() {
           />
         ))}
 
-        {/* Filters */}
-        <SectionHeader label="Filters" />
-        <EmptyHint text="Display tasks filtered by list, date, priority, tag, and more" />
+        {/* Filters (saved custom smart lists) */}
+        <SidebarFilters />
 
-        {/* Tags */}
-        <SectionHeader label="Tags" />
-        <EmptyHint text={'Categorize your tasks with tags. Quickly select a tag by typing "#" when adding a task'} />
+        {/* Tags (nested, CRUD) */}
+        <SidebarTags />
 
         <div className="mx-2.5 my-3 border-t border-border" />
 

@@ -1,11 +1,31 @@
 import { addDays, endOfDay, isBefore, isSameDay, startOfDay, subDays } from 'date-fns';
 
-import type { CreateTaskInput, TaskDataSource, UpdateTaskPatch } from './TaskDataSource';
-import type { Filter, List, Project, SidebarCounts, Tag, Task, TaskView } from './types';
+import type {
+  ChecklistPatch,
+  CreateTaskInput,
+  ListPatch,
+  SubtaskPatch,
+  TagPatch,
+  TaskDataSource,
+  UpdateTaskPatch,
+} from './TaskDataSource';
+import type {
+  ChecklistItem,
+  Filter,
+  FilterRules,
+  Folder,
+  List,
+  Project,
+  SidebarCounts,
+  Subtask,
+  Tag,
+  Task,
+  TaskView,
+} from './types';
 
 /**
  * The ONLY module that knows about seed data. Everything is kept in memory and
- * mutated in place so quick-add / complete / postpone feel real during Wave 0.
+ * mutated in place so the shell stays usable when the backend is unreachable.
  */
 
 const now = new Date();
@@ -25,6 +45,7 @@ const PROJECTS: Project[] = [
   { id: 'p-infra', name: 'Infra & Deploy', key: 'INFRA', color: '#4CAF83' },
 ];
 
+const FOLDERS: Folder[] = [];
 const TAGS: Tag[] = [];
 const FILTERS: Filter[] = [];
 
@@ -62,8 +83,8 @@ const TASKS: Task[] = [
     createdAt: daysAgo(50),
     descriptionMd: 'Walk the ERD, note FKs and indexes for the report tables.',
     subtasks: [
-      { id: 's-1', title: 'Export current ERD', isDone: true },
-      { id: 's-2', title: 'Annotate tenant-scoped tables', isDone: false },
+      { id: 's-1', title: 'Export current ERD', isDone: true, sortOrder: 1 },
+      { id: 's-2', title: 'Annotate tenant-scoped tables', isDone: false, sortOrder: 2 },
     ],
   }),
   seedTask({ title: 'Modify Evapuration Model to handle to use WeatherAPI genrated Data', dueAt: daysAgo(49), createdAt: daysAgo(50) }),
@@ -98,29 +119,75 @@ const TASKS: Task[] = [
 
 const delay = (ms = 60) => new Promise<void>((r) => setTimeout(r, ms));
 
+function isDone(t: Task) {
+  return t.status === 'done' || t.status === 'wontdo';
+}
+
+function matchesFilter(t: Task, rules: FilterRules): boolean {
+  if (rules.conditions.length === 0) return true;
+  const results = rules.conditions.map((c) => {
+    switch (c.field) {
+      case 'list':
+        return !!t.listId && c.listIds.includes(t.listId);
+      case 'tag':
+        return t.tagIds.some((id) => c.tagIds.includes(id));
+      case 'priority':
+        return c.priorities.includes(t.priority);
+      case 'keyword':
+        return `${t.title}\n${t.descriptionMd}`.toLowerCase().includes(c.keyword.toLowerCase());
+      case 'date': {
+        if (!t.dueAt) return c.preset === 'nodate';
+        const due = new Date(t.dueAt);
+        switch (c.preset) {
+          case 'today':
+            return isSameDay(due, now);
+          case 'tomorrow':
+            return isSameDay(due, addDays(now, 1));
+          case 'next7':
+            return due >= startOfDay(now) && due <= endOfDay(addDays(now, 7));
+          case 'overdue':
+            return due < now;
+          case 'nodate':
+            return false;
+        }
+      }
+    }
+    return false;
+  });
+  return rules.combinator === 'or' ? results.some(Boolean) : results.every(Boolean);
+}
+
 function matchesView(t: Task, view: TaskView): boolean {
-  const done = t.status === 'done' || t.status === 'wontdo';
+  if (t.deletedAt) return view.kind === 'trash';
   switch (view.kind) {
     case 'today':
       // TickTick's Today includes overdue open tasks
-      return !done && !!t.dueAt && isBefore(new Date(t.dueAt), endOfDay(now));
+      return !isDone(t) && !!t.dueAt && isBefore(new Date(t.dueAt), endOfDay(now));
     case 'next7':
-      return (
-        !done &&
-        !!t.dueAt &&
-        isBefore(new Date(t.dueAt), endOfDay(addDays(now, 7)))
-      );
+      return !isDone(t) && !!t.dueAt && isBefore(new Date(t.dueAt), endOfDay(addDays(now, 7)));
     case 'inbox':
       return t.listId === 'inbox';
     case 'list':
       return t.listId === view.listId;
     case 'project':
       return t.projectId === view.projectId;
+    case 'tag':
+      return t.tagIds.includes(view.tagId);
+    case 'filter': {
+      const filter = FILTERS.find((f) => f.id === view.filterId);
+      return !isDone(t) && !!filter && matchesFilter(t, filter.rules);
+    }
     case 'completed':
-      return done;
+      return isDone(t);
     case 'trash':
-      return false; // nothing deleted in the seed
+      return false;
   }
+}
+
+function mustTask(id: string): Task {
+  const t = TASKS.find((x) => x.id === id);
+  if (!t) throw new Error(`Task not found: ${id}`);
+  return t;
 }
 
 export class MockDataSource implements TaskDataSource {
@@ -139,9 +206,12 @@ export class MockDataSource implements TaskDataSource {
     await delay(40);
     const task = seedTask({
       title: input.title,
-      listId: input.listId,
+      listId: input.listId ?? 'inbox',
       priority: input.priority ?? 'none',
       dueAt: input.dueAt,
+      isAllDay: input.isAllDay ?? false,
+      tagIds: input.tagIds ?? [],
+      descriptionMd: input.descriptionMd ?? '',
       createdAt: iso(new Date()),
     });
     TASKS.unshift(task);
@@ -150,15 +220,20 @@ export class MockDataSource implements TaskDataSource {
 
   async updateTask(id: string, patch: UpdateTaskPatch): Promise<Task> {
     await delay(40);
-    const t = TASKS.find((x) => x.id === id);
-    if (!t) throw new Error(`Task not found: ${id}`);
-    Object.assign(t, patch);
+    const t = mustTask(id);
+    const { dueAt, descriptionMd, ...rest } = patch;
+    Object.assign(t, rest);
+    if (dueAt !== undefined) t.dueAt = dueAt ?? undefined;
+    if (descriptionMd !== undefined) t.descriptionMd = descriptionMd ?? '';
+    if (patch.status) {
+      if (patch.status === 'done' || patch.status === 'wontdo') t.completedAt = iso(new Date());
+      else t.completedAt = undefined;
+    }
     return { ...t };
   }
 
   async completeTask(id: string): Promise<Task> {
-    const t = TASKS.find((x) => x.id === id);
-    if (!t) throw new Error(`Task not found: ${id}`);
+    const t = mustTask(id);
     t.status = 'done';
     t.completedAt = iso(new Date());
     await delay(30);
@@ -166,50 +241,289 @@ export class MockDataSource implements TaskDataSource {
   }
 
   async reopenTask(id: string): Promise<Task> {
-    const t = TASKS.find((x) => x.id === id);
-    if (!t) throw new Error(`Task not found: ${id}`);
+    const t = mustTask(id);
     t.status = 'open';
     t.completedAt = undefined;
     await delay(30);
     return { ...t };
   }
 
-  async postponeTasks(ids: string[], toDateIso: string): Promise<void> {
+  async wontdoTask(id: string): Promise<Task> {
+    const t = mustTask(id);
+    t.status = 'wontdo';
+    t.completedAt = iso(new Date());
+    await delay(30);
+    return { ...t };
+  }
+
+  async deleteTask(id: string): Promise<void> {
+    const t = mustTask(id);
+    t.deletedAt = iso(new Date());
+    await delay(30);
+  }
+
+  async restoreTask(id: string): Promise<Task> {
+    const t = mustTask(id);
+    t.deletedAt = undefined;
+    await delay(30);
+    return { ...t };
+  }
+
+  async postponeTasks(ids: string[], toDate: string): Promise<void> {
     await delay(40);
     for (const id of ids) {
       const t = TASKS.find((x) => x.id === id);
-      if (t) t.dueAt = toDateIso;
+      if (!t) continue;
+      const time = t.dueAt ? new Date(t.dueAt).toISOString().slice(10) : 'T09:00:00.000Z';
+      t.dueAt = `${toDate}${time}`;
     }
   }
+
+  async reorderTask(id: string, ref: { afterId?: string; beforeId?: string }): Promise<Task> {
+    await delay(30);
+    const t = mustTask(id);
+    const above = ref.afterId ? mustTask(ref.afterId).sortOrder : null;
+    const below = ref.beforeId ? mustTask(ref.beforeId).sortOrder : null;
+    if (above !== null && below !== null) t.sortOrder = (above + below) / 2;
+    else if (above !== null) t.sortOrder = above + 1;
+    else if (below !== null) t.sortOrder = below - 1;
+    return { ...t };
+  }
+
+  // -- Subtasks ---------------------------------------------------------------
+
+  async createSubtask(taskId: string, title: string, parentSubtaskId?: string): Promise<Subtask> {
+    await delay(30);
+    const t = mustTask(taskId);
+    const sub: Subtask = {
+      id: nid(),
+      title,
+      isDone: false,
+      parentSubtaskId,
+      sortOrder: t.subtasks.length + 1,
+    };
+    t.subtasks.push(sub);
+    return { ...sub };
+  }
+
+  async updateSubtask(taskId: string, subtaskId: string, patch: SubtaskPatch): Promise<Subtask> {
+    await delay(30);
+    const t = mustTask(taskId);
+    const sub = t.subtasks.find((s) => s.id === subtaskId);
+    if (!sub) throw new Error(`Subtask not found: ${subtaskId}`);
+    if (patch.title !== undefined) sub.title = patch.title;
+    if (patch.isDone !== undefined) sub.isDone = patch.isDone;
+    if (patch.parentSubtaskId !== undefined) sub.parentSubtaskId = patch.parentSubtaskId ?? undefined;
+    return { ...sub };
+  }
+
+  async deleteSubtask(taskId: string, subtaskId: string): Promise<void> {
+    await delay(30);
+    const t = mustTask(taskId);
+    const doomed = new Set([subtaskId]);
+    // cascade to descendants like the server does
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const s of t.subtasks) {
+        if (s.parentSubtaskId && doomed.has(s.parentSubtaskId) && !doomed.has(s.id)) {
+          doomed.add(s.id);
+          grew = true;
+        }
+      }
+    }
+    t.subtasks = t.subtasks.filter((s) => !doomed.has(s.id));
+  }
+
+  // -- Checklist ---------------------------------------------------------------
+
+  async createChecklistItem(taskId: string, text: string): Promise<ChecklistItem> {
+    await delay(30);
+    const t = mustTask(taskId);
+    const item: ChecklistItem = { id: nid(), text, isDone: false, sortOrder: t.checklist.length + 1 };
+    t.checklist.push(item);
+    return { ...item };
+  }
+
+  async updateChecklistItem(
+    taskId: string,
+    itemId: string,
+    patch: ChecklistPatch,
+  ): Promise<ChecklistItem> {
+    await delay(30);
+    const t = mustTask(taskId);
+    const item = t.checklist.find((c) => c.id === itemId);
+    if (!item) throw new Error(`Checklist item not found: ${itemId}`);
+    if (patch.text !== undefined) item.text = patch.text;
+    if (patch.isDone !== undefined) item.isDone = patch.isDone;
+    return { ...item };
+  }
+
+  async deleteChecklistItem(taskId: string, itemId: string): Promise<void> {
+    await delay(30);
+    const t = mustTask(taskId);
+    t.checklist = t.checklist.filter((c) => c.id !== itemId);
+  }
+
+  // -- Lists -------------------------------------------------------------------
 
   async getLists(): Promise<List[]> {
     await delay(20);
     return LISTS.map((l) => ({ ...l }));
   }
 
-  async getProjects(): Promise<Project[]> {
-    await delay(20);
-    return PROJECTS.map((p) => ({ ...p }));
+  async createList(input: {
+    name: string;
+    color?: string;
+    emoji?: string;
+    folderId?: string;
+  }): Promise<List> {
+    await delay(30);
+    const list: List = {
+      id: nid(),
+      name: input.name,
+      color: input.color ?? '#8A8A8A',
+      emoji: input.emoji,
+      folderId: input.folderId,
+      isInbox: false,
+      sortOrder: LISTS.length,
+    };
+    LISTS.push(list);
+    return { ...list };
   }
+
+  async updateList(id: string, patch: ListPatch): Promise<List> {
+    await delay(30);
+    const list = LISTS.find((l) => l.id === id);
+    if (!list) throw new Error(`List not found: ${id}`);
+    if (patch.name !== undefined) list.name = patch.name;
+    if (patch.color !== undefined) list.color = patch.color ?? '#8A8A8A';
+    if (patch.emoji !== undefined) list.emoji = patch.emoji ?? undefined;
+    if (patch.folderId !== undefined) list.folderId = patch.folderId ?? undefined;
+    return { ...list };
+  }
+
+  async deleteList(id: string): Promise<void> {
+    await delay(30);
+    const idx = LISTS.findIndex((l) => l.id === id);
+    if (idx >= 0) LISTS.splice(idx, 1);
+    for (const t of TASKS) {
+      if (t.listId === id) t.deletedAt = iso(new Date());
+    }
+  }
+
+  // -- Folders -----------------------------------------------------------------
+
+  async getFolders(): Promise<Folder[]> {
+    await delay(10);
+    return FOLDERS.map((f) => ({ ...f }));
+  }
+
+  async createFolder(name: string): Promise<Folder> {
+    await delay(30);
+    const folder: Folder = { id: nid(), name, sortOrder: FOLDERS.length };
+    FOLDERS.push(folder);
+    return { ...folder };
+  }
+
+  async updateFolder(id: string, patch: { name?: string }): Promise<Folder> {
+    await delay(30);
+    const folder = FOLDERS.find((f) => f.id === id);
+    if (!folder) throw new Error(`Folder not found: ${id}`);
+    if (patch.name !== undefined) folder.name = patch.name;
+    return { ...folder };
+  }
+
+  async deleteFolder(id: string): Promise<void> {
+    await delay(30);
+    const idx = FOLDERS.findIndex((f) => f.id === id);
+    if (idx >= 0) FOLDERS.splice(idx, 1);
+    for (const l of LISTS) if (l.folderId === id) l.folderId = undefined;
+  }
+
+  // -- Tags --------------------------------------------------------------------
 
   async getTags(): Promise<Tag[]> {
     await delay(10);
     return TAGS.map((t) => ({ ...t }));
   }
 
+  async createTag(input: { name: string; color?: string; parentTagId?: string }): Promise<Tag> {
+    await delay(30);
+    const existing = TAGS.find((t) => t.name.toLowerCase() === input.name.toLowerCase());
+    if (existing) return { ...existing };
+    const tag: Tag = {
+      id: nid(),
+      name: input.name,
+      color: input.color ?? '#8A8A8A',
+      parentTagId: input.parentTagId,
+    };
+    TAGS.push(tag);
+    return { ...tag };
+  }
+
+  async updateTag(id: string, patch: TagPatch): Promise<Tag> {
+    await delay(30);
+    const tag = TAGS.find((t) => t.id === id);
+    if (!tag) throw new Error(`Tag not found: ${id}`);
+    if (patch.name !== undefined) tag.name = patch.name;
+    if (patch.color !== undefined) tag.color = patch.color ?? '#8A8A8A';
+    if (patch.parentTagId !== undefined) tag.parentTagId = patch.parentTagId ?? undefined;
+    return { ...tag };
+  }
+
+  async deleteTag(id: string): Promise<void> {
+    await delay(30);
+    const idx = TAGS.findIndex((t) => t.id === id);
+    if (idx >= 0) TAGS.splice(idx, 1);
+    for (const t of TASKS) t.tagIds = t.tagIds.filter((tid) => tid !== id);
+  }
+
+  // -- Filters -----------------------------------------------------------------
+
   async getFilters(): Promise<Filter[]> {
     await delay(10);
     return FILTERS.map((f) => ({ ...f }));
   }
 
+  async createFilter(input: { name: string; rules: FilterRules }): Promise<Filter> {
+    await delay(30);
+    const filter: Filter = { id: nid(), name: input.name, rules: input.rules };
+    FILTERS.push(filter);
+    return { ...filter };
+  }
+
+  async updateFilter(id: string, patch: { name?: string; rules?: FilterRules }): Promise<Filter> {
+    await delay(30);
+    const filter = FILTERS.find((f) => f.id === id);
+    if (!filter) throw new Error(`Filter not found: ${id}`);
+    if (patch.name !== undefined) filter.name = patch.name;
+    if (patch.rules !== undefined) filter.rules = patch.rules;
+    return { ...filter };
+  }
+
+  async deleteFilter(id: string): Promise<void> {
+    await delay(30);
+    const idx = FILTERS.findIndex((f) => f.id === id);
+    if (idx >= 0) FILTERS.splice(idx, 1);
+  }
+
+  // -- Misc --------------------------------------------------------------------
+
+  async getProjects(): Promise<Project[]> {
+    await delay(20);
+    return PROJECTS.map((p) => ({ ...p }));
+  }
+
   async getSidebarCounts(): Promise<SidebarCounts> {
     await delay(20);
-    const open = TASKS.filter((t) => t.status !== 'done' && t.status !== 'wontdo');
+    const open = TASKS.filter((t) => !isDone(t) && !t.deletedAt);
     const perList: Record<string, number> = {};
     const perProject: Record<string, number> = {};
+    const perTag: Record<string, number> = {};
     for (const t of open) {
       if (t.listId) perList[t.listId] = (perList[t.listId] ?? 0) + 1;
       if (t.projectId) perProject[t.projectId] = (perProject[t.projectId] ?? 0) + 1;
+      for (const tagId of t.tagIds) perTag[tagId] = (perTag[tagId] ?? 0) + 1;
     }
     return {
       today: open.filter(
@@ -220,6 +534,7 @@ export class MockDataSource implements TaskDataSource {
       inbox: perList['inbox'] ?? 0,
       perList,
       perProject,
+      perTag,
     };
   }
 }

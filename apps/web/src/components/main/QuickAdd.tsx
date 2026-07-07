@@ -1,41 +1,177 @@
-import { Plus } from 'lucide-react';
-import { useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import { CalendarDays, Flag, Hash, List as ListIcon, Plus, X } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 
-import { useCreateTask } from '../../data/hooks';
+import { useDataSource } from '../../data/DataSourceContext';
+import { useCreateTask, useLists, useTags } from '../../data/hooks';
+import { parseQuickAdd } from '../../lib/quickadd/parse';
+import type { QuickAddToken } from '../../lib/quickadd/parse';
+
+const TOKEN_ICON: Record<QuickAddToken['type'], ReactNode> = {
+  date: <CalendarDays size={12} />,
+  priority: <Flag size={12} />,
+  tag: <Hash size={12} />,
+  list: <ListIcon size={12} />,
+};
 
 /**
- * Quick-add bar. Wave 0: plain title → createTask into the target list
- * (local mock state only). Wave 2 adds chrono-node parsing + pickers.
+ * Quick-add bar with natural-language parsing (plan.md §6.1):
+ * chrono-node dates ("tomorrow 9am"), !priority, #tag, ~list. Parsed tokens
+ * are highlighted inline; each chip's × reverts that token back into plain
+ * title text. Enter creates the task through the active data source.
  */
-export function QuickAdd({ targetListId, targetListName }: { targetListId: string; targetListName: string }) {
-  const [title, setTitle] = useState('');
+export function QuickAdd({
+  targetListId,
+  targetListName,
+  defaultTagIds = [],
+}: {
+  targetListId: string;
+  targetListName: string;
+  defaultTagIds?: string[];
+}) {
+  const [text, setText] = useState('');
+  const [ignoredIds, setIgnoredIds] = useState<ReadonlySet<string>>(new Set());
   const [focused, setFocused] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const ds = useDataSource();
   const createTask = useCreateTask();
+  const { data: lists } = useLists();
+  const { data: tags } = useTags();
 
-  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Enter' && title.trim()) {
-      createTask.mutate({ title: title.trim(), listId: targetListId });
-      setTitle('');
+  const parsed = useMemo(() => parseQuickAdd(text, ignoredIds), [text, ignoredIds]);
+
+  const revert = (id: string) => {
+    setIgnoredIds((prev) => new Set([...prev, id]));
+  };
+
+  async function submit() {
+    if (!parsed.title || submitting) return;
+    setSubmitting(true);
+    try {
+      // ~list token → the caller's list with that name, else the current target.
+      const namedList = parsed.listName
+        ? (lists ?? []).find((l) => l.name.toLowerCase() === parsed.listName?.toLowerCase())
+        : undefined;
+
+      // #tags → existing tags by name; unknown names are created on the fly
+      // (the server dedupes case-insensitively).
+      const tagIds = new Set(defaultTagIds);
+      for (const name of parsed.tagNames) {
+        const existing = (tags ?? []).find((t) => t.name.toLowerCase() === name.toLowerCase());
+        if (existing) {
+          tagIds.add(existing.id);
+        } else {
+          const created = await ds.createTag({ name });
+          tagIds.add(created.id);
+        }
+      }
+
+      await createTask.mutateAsync({
+        title: parsed.title,
+        listId: namedList?.id ?? targetListId,
+        priority: parsed.priority,
+        dueAt: parsed.dueAt,
+        isAllDay: parsed.isAllDay,
+        tagIds: tagIds.size > 0 ? [...tagIds] : undefined,
+      });
+      setText('');
+      setIgnoredIds(new Set());
+    } finally {
+      setSubmitting(false);
     }
   }
 
+  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Enter') void submit();
+  }
+
+  /** Inline highlight segments: plain text + accent-tinted parsed tokens. */
+  const segments = useMemo(() => {
+    const parts: { key: string; text: string; token: boolean }[] = [];
+    let cursor = 0;
+    for (const t of parsed.tokens) {
+      if (t.start > cursor) {
+        parts.push({ key: `p${cursor}`, text: text.slice(cursor, t.start), token: false });
+      }
+      parts.push({ key: t.id + t.start, text: text.slice(t.start, t.end), token: true });
+      cursor = t.end;
+    }
+    if (cursor < text.length) parts.push({ key: `p${cursor}`, text: text.slice(cursor), token: false });
+    return parts;
+  }, [text, parsed.tokens]);
+
   return (
-    <div
-      className={`mb-3 flex h-11 items-center gap-2 rounded border px-3 transition-colors ${
-        focused ? 'border-accent bg-canvas' : 'border-transparent bg-surface'
-      }`}
-    >
-      <Plus size={16} className="shrink-0 text-muted" />
-      <input
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        onKeyDown={onKeyDown}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        placeholder={`Add task to "${targetListName}"`}
-        className="h-full min-w-0 flex-1 bg-transparent text-sm text-text placeholder:text-faint focus:outline-none"
-      />
+    <div className="mb-3">
+      <div
+        className={`relative flex h-11 items-center gap-2 rounded border px-3 transition-colors ${
+          focused ? 'border-accent bg-canvas' : 'border-transparent bg-surface'
+        }`}
+      >
+        <Plus size={16} className="shrink-0 text-muted" />
+        <div className="relative h-full min-w-0 flex-1">
+          {/* highlight overlay — same metrics as the input, sits underneath */}
+          <div
+            ref={overlayRef}
+            aria-hidden
+            className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre text-sm"
+          >
+            <span>
+              {segments.map((s) =>
+                s.token ? (
+                  <span key={s.key} className="rounded-sm bg-accent-soft text-accent">
+                    {s.text}
+                  </span>
+                ) : (
+                  <span key={s.key} className="text-text">
+                    {s.text}
+                  </span>
+                ),
+              )}
+            </span>
+          </div>
+          <input
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              if (e.target.value === '') setIgnoredIds(new Set());
+            }}
+            onScroll={(e) => {
+              if (overlayRef.current) overlayRef.current.scrollLeft = e.currentTarget.scrollLeft;
+            }}
+            onKeyDown={onKeyDown}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            placeholder={`Add task to "${targetListName}"  —  try "pay rent tomorrow 9am !high #finance"`}
+            className="relative h-full w-full bg-transparent text-sm text-transparent caret-[--caret] placeholder:text-faint focus:outline-none"
+            style={{ ['--caret' as string]: '#E8E8E8' }}
+            disabled={submitting}
+          />
+        </div>
+      </div>
+
+      {/* parsed-token chips with revert */}
+      {parsed.tokens.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 px-1">
+          {parsed.tokens.map((t) => (
+            <span
+              key={t.id + t.start}
+              className="flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-xs text-accent"
+            >
+              {TOKEN_ICON[t.type]}
+              {t.label}
+              <button
+                aria-label={`Remove ${t.label}`}
+                title="Keep as plain text"
+                onClick={() => revert(t.id)}
+                className="ml-0.5 text-accent hover:text-text"
+              >
+                <X size={11} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
