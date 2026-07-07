@@ -1,6 +1,20 @@
 # FlowTick — live build checkpoint (keep current; updated at every milestone)
 
-_Last updated: 2026-07-07, Wave 2 in flight._
+_Last updated: 2026-07-07 — **PAUSED by user near usage limit.** All agent work committed. Exact positions:_
+
+- **wave2/views** (5 feature commits, ~95% done): ALL scope built & committed (range API, data layer,
+  4 personal views + switcher, date-picker + filter builder, sprint calendar/timeline tabs).
+  Stopped MID-VERIFICATION: it was fixing its own verify script (app was correct, its assertion wrong).
+  Resume = run gates (typecheck/lint/test/build), finish live verification, done.
+- **wave2/kpis** (wip commit fe835c6, ~85% done): stats backend complete (personalStats/projectKpis/
+  rollups/scheduler/routes + api & db tests) AND frontend feature dir written (StatsPage,
+  ProjectDashboard, matrices, viz). Stopped just after seeding, about to boot API :8899 / web :5273
+  for live dashboard verification. Resume = wire-check App.tsx/Sidebar/ProjectPage mounts, run gates, verify live.
+- **wave2/notify** (wip commit 33b843b, ~85% done): backend complete with 7 test files (notifications/
+  push/reminders/search/export-import/calendar-subs + migration 0001_graceful_forge) and most frontend
+  (bell, ReminderRows, palette, settings incl. PrefsAndLockGate/SettingsPage, sw.js, focusTrap).
+  Stopped while finishing SettingsPage wiring. Resume = finish Settings/main.tsx/IconRail/DetailPanel
+  mounts, run gates, verify live.
 
 ## Merged & verified on `main`
 - **Waves 0 + 1 complete** at `cae1a84` (+ wave-2 dep pre-install): 274 tests green,
