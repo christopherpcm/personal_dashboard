@@ -8,6 +8,7 @@ import { AppShell } from './components/layout/AppShell';
 import { FocusPage } from './features/focus/FocusPage';
 import { HabitsPage } from './features/habits/HabitsPage';
 import { ProjectPage } from './features/projects/components/ProjectPage';
+import { StatsPage } from './features/stats/StatsPage';
 
 export function App() {
   const { status, needsWorkspace } = useAuth();
@@ -41,6 +42,7 @@ export function App() {
           <Route path="/trash" element={<AppShell viewKind="trash" />} />
           <Route path="/habits" element={<HabitsPage />} />
           <Route path="/focus" element={<FocusPage />} />
+          <Route path="/stats" element={<StatsPage />} />
           <Route path="*" element={<Navigate to="/today" replace />} />
         </>
       )}

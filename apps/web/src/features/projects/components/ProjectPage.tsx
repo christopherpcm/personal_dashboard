@@ -26,6 +26,7 @@ import {
 import type { Role, TaskPermCtx } from '../permissions';
 import { canEditTask } from '../permissions';
 import type { ProjectMember, ProjectTask, WorkloadRow } from '../types';
+import { ProjectDashboard } from '../../stats/ProjectDashboard';
 import { Avatar } from './ui';
 import { Backlog } from './Backlog';
 import { Board } from './Board';
@@ -153,6 +154,15 @@ function ProjectContent({ projectId }: { projectId: string }) {
                 </div>
               </div>
             )
+          ) : tab === 'dashboard' ? (
+            <ProjectDashboard
+              projectId={projectId}
+              members={members}
+              leadUserId={project.leadUserId}
+              selectedSprint={
+                selectedSprint ?? sprintList.find((s) => s.status === 'active') ?? null
+              }
+            />
           ) : (
             <Backlog
               projectId={projectId}

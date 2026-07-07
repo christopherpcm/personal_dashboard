@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   CalendarDays,
   CheckSquare,
   ChevronsUpDown,
@@ -106,6 +107,7 @@ export function Sidebar() {
 
         <Row to="/completed" icon={<CheckSquare size={17} />} label="Completed" />
         <Row to="/trash" icon={<Trash2 size={17} />} label="Trash" />
+        <Row to="/stats" icon={<BarChart3 size={17} />} label="Statistics" />
         {/* unused day number keeps parity with TickTick's dated Today icon */}
         <span className="hidden">{dayOfMonth}</span>
       </div>
