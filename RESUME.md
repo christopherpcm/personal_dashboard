@@ -2,10 +2,7 @@
 
 _Last updated: 2026-07-07 — **PAUSED by user near usage limit.** All agent work committed. Exact positions:_
 
-- **wave2/views** (5 feature commits, ~95% done): ALL scope built & committed (range API, data layer,
-  4 personal views + switcher, date-picker + filter builder, sprint calendar/timeline tabs).
-  Stopped MID-VERIFICATION: it was fixing its own verify script (app was correct, its assertion wrong).
-  Resume = run gates (typecheck/lint/test/build), finish live verification, done.
+- **wave2/views — ✅ COMPLETE & MERGED into main** (277 tests green, 18/18 live drag checks).
 - **wave2/kpis** (wip commit fe835c6, ~85% done): stats backend complete (personalStats/projectKpis/
   rollups/scheduler/routes + api & db tests) AND frontend feature dir written (StatsPage,
   ProjectDashboard, matrices, viz). Stopped just after seeding, about to boot API :8899 / web :5273
