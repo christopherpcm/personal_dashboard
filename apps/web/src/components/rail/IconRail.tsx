@@ -1,18 +1,18 @@
 import {
-  Bell,
   CalendarDays,
   Check,
   CircleHelp,
   Clock,
   Medal,
   RefreshCw,
-  Search,
   Timer,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../../auth/AuthContext';
+import { NotificationsBell } from '../../features/notifications/NotificationsBell';
+import { SearchRailButton } from '../../features/palette/SearchRailButton';
 
 interface RailItem {
   id: string;
@@ -27,13 +27,11 @@ const TOP_ITEMS: RailItem[] = [
   { id: 'calendar', icon: CalendarDays, label: 'Calendar' },
   { id: 'pomodoro', icon: Timer, label: 'Pomodoro', to: '/focus' },
   { id: 'habit', icon: Clock, label: 'Habit' },
-  { id: 'search', icon: Search, label: 'Search' },
   { id: 'habit-tracker', icon: Medal, label: 'Habit Tracker', to: '/habits' },
 ];
 
 const BOTTOM_ITEMS: RailItem[] = [
   { id: 'sync', icon: RefreshCw, label: 'Sync' },
-  { id: 'notifications', icon: Bell, label: 'Notifications' },
   { id: 'help', icon: CircleHelp, label: 'Help' },
 ];
 
@@ -83,9 +81,11 @@ export function IconRail() {
         {TOP_ITEMS.map((item) => (
           <RailButton key={item.id} item={item} active={item.id === activeId} />
         ))}
+        <SearchRailButton />
       </div>
 
       <div className="mt-auto flex flex-col items-center gap-3">
+        <NotificationsBell />
         {BOTTOM_ITEMS.map((item) => (
           <RailButton key={item.id} item={item} active={false} />
         ))}

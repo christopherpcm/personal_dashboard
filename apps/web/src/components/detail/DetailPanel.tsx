@@ -34,6 +34,7 @@ import {
   useWontdoTask,
 } from '../../data/hooks';
 import type { Priority, Subtask, Task } from '../../data/types';
+import { ReminderRows } from '../../features/notifications/ReminderRows';
 import { useUiStore } from '../../store/uiStore';
 import { Watermark } from '../main/Watermark';
 
@@ -531,6 +532,8 @@ export function DetailPanel() {
             </div>
           )}
         </Section>
+
+        <ReminderRows taskId={task.id} dueAt={task.dueAt ?? null} disabled={trashed} />
 
         {/* status actions */}
         <Section icon={<Check size={13} />} label="Actions">
