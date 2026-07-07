@@ -10,6 +10,7 @@ import {
   Timer,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../../auth/AuthContext';
 
@@ -17,15 +18,17 @@ interface RailItem {
   id: string;
   icon: LucideIcon;
   label: string;
+  /** Route this rail icon navigates to (omitted = not yet wired). */
+  to?: string;
 }
 
 const TOP_ITEMS: RailItem[] = [
-  { id: 'tasks', icon: Check, label: 'Tasks' },
+  { id: 'tasks', icon: Check, label: 'Tasks', to: '/today' },
   { id: 'calendar', icon: CalendarDays, label: 'Calendar' },
-  { id: 'pomodoro', icon: Timer, label: 'Pomodoro' },
+  { id: 'pomodoro', icon: Timer, label: 'Pomodoro', to: '/focus' },
   { id: 'habit', icon: Clock, label: 'Habit' },
   { id: 'search', icon: Search, label: 'Search' },
-  { id: 'habit-tracker', icon: Medal, label: 'Habit Tracker' },
+  { id: 'habit-tracker', icon: Medal, label: 'Habit Tracker', to: '/habits' },
 ];
 
 const BOTTOM_ITEMS: RailItem[] = [
@@ -36,10 +39,12 @@ const BOTTOM_ITEMS: RailItem[] = [
 
 function RailButton({ item, active }: { item: RailItem; active: boolean }) {
   const Icon = item.icon;
+  const navigate = useNavigate();
   return (
     <button
       title={item.label}
       aria-label={item.label}
+      onClick={item.to ? () => navigate(item.to as string) : undefined}
       className={
         active
           ? 'flex h-9 w-9 items-center justify-center rounded-lg bg-white text-[#1B1B1B]'
@@ -51,10 +56,18 @@ function RailButton({ item, active }: { item: RailItem; active: boolean }) {
   );
 }
 
-/** Zone 1 — far-left icon rail (~56px, darkest surface). Only Tasks is live in Wave 0. */
+/** Zone 1 — far-left icon rail (~56px, darkest surface). */
 export function IconRail() {
   const { session, logout } = useAuth();
+  const { pathname } = useLocation();
   const initial = (session?.profile.displayName?.[0] ?? 'U').toUpperCase();
+
+  const activeId =
+    pathname === '/focus'
+      ? 'pomodoro'
+      : pathname === '/habits'
+        ? 'habit-tracker'
+        : 'tasks'; // all task/list/project views live under the Tasks icon
 
   return (
     <nav className="flex h-full w-14 shrink-0 flex-col items-center bg-rail py-3">
@@ -68,7 +81,7 @@ export function IconRail() {
 
       <div className="flex flex-col items-center gap-3">
         {TOP_ITEMS.map((item) => (
-          <RailButton key={item.id} item={item} active={item.id === 'tasks'} />
+          <RailButton key={item.id} item={item} active={item.id === activeId} />
         ))}
       </div>
 
