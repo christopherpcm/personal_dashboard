@@ -25,7 +25,9 @@ import {
 
 export type ProjectRow = typeof projects.$inferSelect;
 export type SprintRow = typeof sprints.$inferSelect;
-export type TaskRow = typeof tasks.$inferSelect;
+// TaskRow is exported by ./tasks (taskRepo); re-defining it here made the
+// package index re-export ambiguous.
+import type { TaskRow } from './tasks';
 export type CommentRow = typeof comments.$inferSelect;
 export type NotificationRow = typeof notifications.$inferSelect;
 
