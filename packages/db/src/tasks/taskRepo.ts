@@ -7,7 +7,7 @@
  * personal-list tasks are owner-only, project tasks are member-only. A row
  * another user cannot see is indistinguishable from a nonexistent one (404).
  */
-import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, lte, max, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, gte, inArray, isNotNull, isNull, lte, max, or, sql, type SQL } from 'drizzle-orm';
 import {
   MAX_SUBTASK_DEPTH,
   advanceDueDate,
@@ -74,6 +74,9 @@ export interface SidebarCountsResult {
 export interface ViewOptions {
   tz: string;
   now?: Date;
+  /** Required for the `range` view (calendar/timeline window). */
+  from?: Date;
+  to?: Date;
 }
 
 export type TaskRepo = ReturnType<typeof taskRepo>;
@@ -236,6 +239,20 @@ export function taskRepo(db: Db, scope: TaskScope) {
       case 'next7':
         cond = and(open(), isNotNull(tasks.dueAt), lte(tasks.dueAt, win.endNext7)) as SQL;
         break;
+      case 'range': {
+        if (!opts.from || !opts.to) {
+          throw new DomainError(400, 'invalid_request', 'range view requires from and to');
+        }
+        // Non-recurring tasks must fall inside [from, to]; recurring tasks are
+        // pulled by dueAt <= to and then expanded to their in-window occurrences.
+        cond = and(
+          active(),
+          isNotNull(tasks.dueAt),
+          lte(tasks.dueAt, opts.to),
+          or(isNotNull(tasks.recurrenceRrule), gte(tasks.dueAt, opts.from)),
+        ) as SQL;
+        break;
+      }
       case 'inbox': {
         const inbox = await inboxList();
         cond = and(active(), eq(tasks.listId, inbox.id)) as SQL;
@@ -312,7 +329,56 @@ export function taskRepo(db: Db, scope: TaskScope) {
       const winEnd = parsed.kind === 'today' ? win.endToday : win.endNext7;
       return expandRecurringRows(rows, winStart, winEnd);
     }
+    // Calendar/timeline range view: one entry per in-window occurrence.
+    if (parsed.kind === 'range' && opts.from && opts.to) {
+      return expandRangeRows(rows, opts.from, opts.to);
+    }
     return rows;
+  }
+
+  /**
+   * Range expansion for the calendar/timeline (plan.md §6.3/6.4): non-recurring
+   * rows pass through (the query already bounded them); recurring rows emit one
+   * entry per occurrence strictly inside [from, to], minus completed/skipped
+   * dates. Unlike the smart-list expansion, there is no "overdue current
+   * occurrence before the window" entry — the window itself is authoritative.
+   */
+  async function expandRangeRows(
+    rows: TaskRow[],
+    from: Date,
+    to: Date,
+  ): Promise<TaskViewEntry[]> {
+    const recurring = rows.filter((r) => r.recurrenceRrule && r.dueAt);
+    if (recurring.length === 0) return rows;
+
+    const occRows = await db
+      .select()
+      .from(taskOccurrences)
+      .where(inArray(taskOccurrences.taskId, recurring.map((r) => r.id)));
+    const excludedByTask = new Map<string, Set<string>>();
+    for (const occ of occRows) {
+      let set = excludedByTask.get(occ.taskId);
+      if (!set) {
+        set = new Set();
+        excludedByTask.set(occ.taskId, set);
+      }
+      set.add(occ.occurrenceDate);
+    }
+
+    const entries: TaskViewEntry[] = [];
+    for (const row of rows) {
+      if (!row.recurrenceRrule || !row.dueAt) {
+        entries.push(row);
+        continue;
+      }
+      const excluded = excludedByTask.get(row.id) ?? new Set<string>();
+      for (const occ of expandOccurrences(row.recurrenceRrule, row.dueAt, from, to, 366)) {
+        const key = occurrenceDateKey(occ);
+        if (excluded.has(key)) continue;
+        entries.push({ ...row, dueAt: occ, occurrenceDate: key });
+      }
+    }
+    return entries;
   }
 
   async function expandRecurringRows(
