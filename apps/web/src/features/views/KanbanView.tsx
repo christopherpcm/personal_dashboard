@@ -117,6 +117,7 @@ function Column({
       </div>
       <div
         ref={setNodeRef}
+        data-column-id={id}
         className={`flex min-h-24 flex-1 flex-col gap-2 rounded-md p-1.5 transition-colors ${
           isOver ? 'bg-accent-soft/50' : 'bg-canvas'
         }`}
