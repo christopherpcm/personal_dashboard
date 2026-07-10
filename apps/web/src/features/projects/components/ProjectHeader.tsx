@@ -4,14 +4,15 @@
  * gated by `sprint.manage` (lead | global admin). One-active-per-project and
  * completion rules are enforced by the backend; its 409s surface inline.
  */
-import { Check, ChevronDown, Play, Plus, SquareCheckBig } from 'lucide-react';
+import { Check, ChevronDown, Play, Plus, SquareCheckBig, Users } from 'lucide-react';
 import { useState } from 'react';
 
 import { ApiError } from '../../../lib/api/client';
 import { useStartSprint } from '../hooks';
 import type { ProjectPermCtx } from '../permissions';
-import { canManageSprint } from '../permissions';
+import { canManageProject, canManageSprint } from '../permissions';
 import type { ApiProject, ApiSprint } from '../types';
+import { ProjectMembersDialog } from './ProjectMembersDialog';
 import { CompleteSprintDialog, CreateSprintDialog } from './SprintDialogs';
 import { GhostButton } from './ui';
 
@@ -109,8 +110,10 @@ export function ProjectHeader({
   const startSprint = useStartSprint(project.id);
   const [createOpen, setCreateOpen] = useState(false);
   const [completeOpen, setCompleteOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mayManage = canManageSprint(perm);
+  const mayManageMembers = canManageProject(perm);
 
   // The sprint the actions operate on: the explicitly selected one, else active.
   const active = sprints.find((s) => s.status === 'active') ?? null;
@@ -136,6 +139,14 @@ export function ProjectHeader({
         <h1 className="min-w-0 truncate text-lg font-semibold text-text">{project.name}</h1>
 
         <div className="ml-auto flex items-center gap-2">
+          <button
+            title="Project members"
+            aria-label="Project members"
+            onClick={() => setMembersOpen(true)}
+            className="rounded border border-border p-1.5 text-muted hover:bg-surface-hover hover:text-text"
+          >
+            <Users size={15} />
+          </button>
           <SprintSelector sprints={sprints} selected={selectedSprint} onSelect={onSelectSprint} />
           {mayManage && (
             <>
@@ -194,6 +205,13 @@ export function ProjectHeader({
           sprint={target}
           sprints={sprints}
           onClose={() => setCompleteOpen(false)}
+        />
+      )}
+      {membersOpen && (
+        <ProjectMembersDialog
+          projectId={project.id}
+          canManage={mayManageMembers}
+          onClose={() => setMembersOpen(false)}
         />
       )}
     </header>

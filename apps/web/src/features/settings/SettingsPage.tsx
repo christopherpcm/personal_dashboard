@@ -15,6 +15,7 @@ import {
   Sun,
   Upload,
   User,
+  Users,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -28,6 +29,7 @@ import { downloadExport, uploadImport } from './api';
 import { clearPin, lockNow, setPin, useAppLock, verifyPin } from './appLock';
 import { ACCENTS, setPrefs, usePrefs } from './prefs';
 import { disablePush, enablePush, getPushStatus, type PushStatus } from './pushClient';
+import { WorkspaceMembers } from './WorkspaceMembers';
 
 function Section({
   icon,
@@ -248,6 +250,8 @@ export function SettingsPage() {
   const setActiveWorkspace = useWorkspaceStore((s) => s.setActiveWorkspace);
   const fileRef = useRef<HTMLInputElement>(null);
   const [dataMessage, setDataMessage] = useState<string | null>(null);
+  const activeRole = workspaces.find((w) => w.id === activeWorkspaceId)?.role;
+  const isAdmin = activeRole === 'global_admin';
 
   const switchWorkspace = (id: string) => {
     if (id === activeWorkspaceId) return;
@@ -300,6 +304,16 @@ export function SettingsPage() {
                 </select>
               </Row>
             </Section>
+
+            {isAdmin && (
+              <Section icon={<Users size={15} />} title="Members">
+                <p className="-mt-1 text-xs text-faint">
+                  Invite people to this workspace by email; they join on first sign-in. Add them to
+                  specific projects from a project’s Members panel.
+                </p>
+                <WorkspaceMembers />
+              </Section>
+            )}
 
             <Section icon={<Palette size={15} />} title="Appearance">
               <Row label="Theme" hint="Dark is the default; light mirrors it in a clean near-white palette.">
