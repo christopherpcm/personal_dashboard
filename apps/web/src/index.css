@@ -39,6 +39,45 @@
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.45); /* popover shadow */
 }
 
+/* Light theme — clean TickTick-style light palette. Mirrors every variable in
+   the dark block above. Layered near-white surfaces (rail darkest → sidebar →
+   canvas → white surface), dark text, SAME blue accent. */
+:root[data-theme='light'] {
+  /* Surfaces — near-white, layered */
+  --rail-bg: #e8e8ea; /* icon rail (darkest) */
+  --sidebar-bg: #f0f0f2; /* list sidebar */
+  --bg: #f7f7f9; /* main content canvas */
+  --surface: #ffffff; /* popovers, cards, menus, detail panel */
+  --surface-hover: #ececef; /* row/menu hover */
+  --selected: #e4ecfd; /* selected row (bluish tint) */
+  --border: #e3e3e7; /* hairlines, dividers */
+
+  /* Text */
+  --text: #1f2023; /* primary */
+  --text-muted: #6b6d72; /* secondary / meta */
+  --text-faint: #a2a4aa; /* disabled / watermark */
+
+  /* Accent — SAME TickTick blue */
+  --accent: #4772fa; /* active date, OK/primary buttons, active nav, links, Postpone */
+  --accent-hover: #3a63e8;
+  --accent-soft: #e6ecfe; /* subtle accent-tinted backgrounds */
+
+  /* Priority flags — tuned to read on light */
+  --p-high: #d1453b; /* red flag */
+  --p-med: #c77f1a; /* amber flag */
+  --p-low: #4772fa; /* blue flag */
+  --p-none: #9a9aa0; /* outline flag */
+
+  /* Status / semantic */
+  --overdue: #d1453b; /* overdue dates in red */
+  --success: #2e9e6b;
+  --warning: #c77f1a;
+  --danger: #d1453b;
+
+  --radius: 8px;
+  --shadow: 0 8px 28px rgba(15, 23, 42, 0.16); /* softer popover shadow on light */
+}
+
 html,
 body,
 #root {
@@ -88,4 +127,12 @@ body {
 }
 *::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* Lighter scrollbar thumbs on the light theme */
+:root[data-theme='light'] * {
+  scrollbar-color: #c6c6cc transparent;
+}
+:root[data-theme='light'] *::-webkit-scrollbar-thumb {
+  background: #c6c6cc;
 }

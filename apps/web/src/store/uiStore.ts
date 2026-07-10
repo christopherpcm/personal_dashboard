@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
 
 /** Personal view modes selectable from the ⋯ view menu (plan.md §6.3/§10.4). */
 export type PersonalViewMode = 'list' | 'kanban' | 'calendar' | 'timeline' | 'matrix';
@@ -30,30 +31,48 @@ interface UiState {
   /** Global "Hide Details" toggle — hides the secondary meta on task rows. */
   hideDetails: boolean;
   toggleHideDetails: () => void;
+
+  /** Sidebar (zone 2) hidden via the header collapse button (persisted). */
+  sidebarCollapsed: boolean;
+  toggleSidebar: () => void;
+  setSidebarCollapsed: (collapsed: boolean) => void;
 }
 
-export const useUiStore = create<UiState>((set) => ({
-  selectedTaskId: null,
-  selectTask: (id) => set((s) => ({ selectedTaskId: s.selectedTaskId === id ? null : id })),
+export const useUiStore = create<UiState>()(
+  persist(
+    (set) => ({
+      selectedTaskId: null,
+      selectTask: (id) => set((s) => ({ selectedTaskId: s.selectedTaskId === id ? null : id })),
 
-  collapsedGroups: {},
-  toggleGroup: (key) =>
-    set((s) => ({
-      collapsedGroups: { ...s.collapsedGroups, [key]: !s.collapsedGroups[key] },
-    })),
+      collapsedGroups: {},
+      toggleGroup: (key) =>
+        set((s) => ({
+          collapsedGroups: { ...s.collapsedGroups, [key]: !s.collapsedGroups[key] },
+        })),
 
-  viewModes: {},
-  setViewMode: (viewId, mode) =>
-    set((s) => ({ viewModes: { ...s.viewModes, [viewId]: mode } })),
+      viewModes: {},
+      setViewMode: (viewId, mode) =>
+        set((s) => ({ viewModes: { ...s.viewModes, [viewId]: mode } })),
 
-  sortModes: {},
-  setSortMode: (viewId, mode) =>
-    set((s) => ({ sortModes: { ...s.sortModes, [viewId]: mode } })),
+      sortModes: {},
+      setSortMode: (viewId, mode) =>
+        set((s) => ({ sortModes: { ...s.sortModes, [viewId]: mode } })),
 
-  hideCompleted: {},
-  toggleHideCompleted: (viewId) =>
-    set((s) => ({ hideCompleted: { ...s.hideCompleted, [viewId]: !s.hideCompleted[viewId] } })),
+      hideCompleted: {},
+      toggleHideCompleted: (viewId) =>
+        set((s) => ({ hideCompleted: { ...s.hideCompleted, [viewId]: !s.hideCompleted[viewId] } })),
 
-  hideDetails: false,
-  toggleHideDetails: () => set((s) => ({ hideDetails: !s.hideDetails })),
-}));
+      hideDetails: false,
+      toggleHideDetails: () => set((s) => ({ hideDetails: !s.hideDetails })),
+
+      sidebarCollapsed: false,
+      toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+      setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
+    }),
+    {
+      name: 'flowtick.ui',
+      // Only the sidebar-collapse flag is durable; the rest is ephemeral UI state.
+      partialize: (s) => ({ sidebarCollapsed: s.sidebarCollapsed }),
+    },
+  ),
+);

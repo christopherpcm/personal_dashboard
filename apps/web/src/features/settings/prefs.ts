@@ -26,13 +26,17 @@ export const ACCENTS: AccentOption[] = [
 
 export type Density = 'comfortable' | 'compact';
 
+/** Color theme — dark is the §10.2 default and primary; light is a full mirror. */
+export type Theme = 'dark' | 'light';
+
 export interface Prefs {
   accentId: string;
   density: Density;
+  theme: Theme;
 }
 
 const STORAGE_KEY = 'flowtick.prefs';
-const DEFAULTS: Prefs = { accentId: 'blue', density: 'comfortable' };
+const DEFAULTS: Prefs = { accentId: 'blue', density: 'comfortable', theme: 'dark' };
 
 let current: Prefs = load();
 const listeners = new Set<() => void>();
@@ -47,6 +51,7 @@ function load(): Prefs {
         ? (parsed.accentId as string)
         : DEFAULTS.accentId,
       density: parsed.density === 'compact' ? 'compact' : 'comfortable',
+      theme: parsed.theme === 'light' ? 'light' : 'dark',
     };
   } catch {
     return DEFAULTS;
@@ -64,9 +69,18 @@ const DEFAULT_ACCENT: AccentOption = {
 export function applyPrefs(prefs: Prefs = current): void {
   const accent = ACCENTS.find((a) => a.id === prefs.accentId) ?? DEFAULT_ACCENT;
   const root = document.documentElement;
+  // Theme first — swaps the whole §10.2 token block via the data-theme attribute.
+  root.dataset.theme = prefs.theme;
+  root.style.colorScheme = prefs.theme; // native controls (scrollbars, inputs) match
+
   root.style.setProperty('--accent', accent.accent);
   root.style.setProperty('--accent-hover', accent.hover);
-  root.style.setProperty('--accent-soft', accent.soft);
+  // The predefined `soft` values are tuned for dark; on light, derive a pale
+  // tint of the accent so accent-soft chips stay legible (light bg, blue text).
+  root.style.setProperty(
+    '--accent-soft',
+    prefs.theme === 'light' ? `color-mix(in srgb, ${accent.accent} 12%, #ffffff)` : accent.soft,
+  );
   root.style.setProperty('--p-low', accent.accent); // low-priority flag follows accent
   root.style.fontSize = prefs.density === 'compact' ? '14px' : '16px';
   root.dataset.density = prefs.density;

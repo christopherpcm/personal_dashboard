@@ -5,6 +5,7 @@ import { useAuth } from './auth/AuthContext';
 import { CreateWorkspaceCard } from './auth/CreateWorkspaceCard';
 import { LoginPage } from './auth/LoginPage';
 import { AppShell } from './components/layout/AppShell';
+import { CalendarPage } from './features/calendar/CalendarPage';
 import { FocusPage } from './features/focus/FocusPage';
 import { HabitsPage } from './features/habits/HabitsPage';
 import { ProjectPage } from './features/projects/components/ProjectPage';
@@ -38,6 +39,7 @@ export function App() {
           <Route path="/list/:listId" element={<AppShell viewKind="list" />} />
           <Route path="/tag/:tagId" element={<AppShell viewKind="tag" />} />
           <Route path="/filter/:filterId" element={<AppShell viewKind="filter" />} />
+          <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/project/:projectId" element={<ProjectPage />} />
           <Route path="/completed" element={<AppShell viewKind="completed" />} />
           <Route path="/trash" element={<AppShell viewKind="trash" />} />

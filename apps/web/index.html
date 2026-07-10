@@ -3,8 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
     <title>FlowTick</title>
+    <script>
+      // Apply the persisted theme before first paint to avoid a dark→light flash.
+      try {
+        var p = JSON.parse(localStorage.getItem('flowtick.prefs') || '{}');
+        if (p && (p.theme === 'light' || p.theme === 'dark')) {
+          document.documentElement.dataset.theme = p.theme;
+          document.documentElement.style.colorScheme = p.theme;
+        }
+      } catch (e) {
+        /* ignore — falls back to the data-theme on <html> */
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

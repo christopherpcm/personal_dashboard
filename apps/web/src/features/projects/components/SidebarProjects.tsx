@@ -110,14 +110,14 @@ export function SidebarProjects() {
 
   return (
     <>
-      <div className="group/header mt-4 flex h-7 items-center px-2.5 text-xs font-medium text-muted">
+      <div className="mt-4 flex h-7 items-center px-2.5 text-xs font-medium text-muted">
         <span className="flex-1">Projects</span>
         {mayCreate && (
           <button
             aria-label="New project"
             title="New project"
             onClick={() => setDialogOpen(true)}
-            className="text-muted opacity-0 transition-opacity hover:text-text group-hover/header:opacity-100"
+            className="text-faint transition-colors hover:text-text"
           >
             <Plus size={15} />
           </button>
@@ -126,9 +126,19 @@ export function SidebarProjects() {
 
       {(projects ?? []).length === 0 ? (
         <div className="mx-1 rounded bg-surface px-3 py-3 text-xs leading-relaxed text-faint">
-          {mayCreate
-            ? 'Group team tasks into sprints. Create a project to get started.'
-            : 'Projects you are a member of will appear here.'}
+          {mayCreate ? (
+            <>
+              <p>Group team tasks into sprints. Create a project to get started.</p>
+              <button
+                onClick={() => setDialogOpen(true)}
+                className="mt-2 flex items-center gap-1 rounded px-1.5 py-1 text-accent hover:bg-surface-hover"
+              >
+                <Plus size={14} /> New project
+              </button>
+            </>
+          ) : (
+            'Projects you are a member of will appear here.'
+          )}
         </div>
       ) : (
         (projects ?? []).map((p) => (

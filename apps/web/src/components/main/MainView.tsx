@@ -1,4 +1,4 @@
-import { Lightbulb, PanelLeftClose } from 'lucide-react';
+import { Lightbulb, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { isSameDay, isTomorrow, startOfDay } from 'date-fns';
 import { useMemo } from 'react';
 
@@ -155,6 +155,8 @@ export function MainView({ view }: { view: TaskView }) {
   const { data: filters } = useFilters();
   const { data: projects } = useProjects();
   const selectTask = useUiStore((s) => s.selectTask);
+  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
+  const toggleSidebar = useUiStore((s) => s.toggleSidebar);
 
   const viewId = viewIdOf(view);
   const switchable = supportsViewModes(view);
@@ -199,8 +201,13 @@ export function MainView({ view }: { view: TaskView }) {
     <main className="relative flex h-full min-w-0 flex-1 flex-col bg-canvas">
       {/* header row */}
       <header className="flex h-14 shrink-0 items-center gap-3 px-5">
-        <button className="text-muted hover:text-text" aria-label="Collapse sidebar">
-          <PanelLeftClose size={17} />
+        <button
+          onClick={toggleSidebar}
+          className="text-muted hover:text-text"
+          aria-label={sidebarCollapsed ? 'Show sidebar' : 'Collapse sidebar'}
+          title={sidebarCollapsed ? 'Show sidebar' : 'Collapse sidebar'}
+        >
+          {sidebarCollapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
         </button>
         <h1 className="text-lg font-semibold text-text">{title}</h1>
         <div className="ml-auto flex items-center gap-4 text-muted">

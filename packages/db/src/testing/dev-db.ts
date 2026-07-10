@@ -4,13 +4,42 @@
  * fixed port 5433 so DATABASE_URL stays stable.
  */
 import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import EmbeddedPostgres from 'embedded-postgres';
 
 const PORT = Number(process.env.FLOWTICK_DEV_DB_PORT ?? 5433);
 const DB_NAME = 'flowtick';
+
+/** True if something is already accepting connections on the dev-db port. */
+function isPortListening(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({ port, host: '127.0.0.1' });
+    const finish = (listening: boolean) => {
+      socket.destroy();
+      resolve(listening);
+    };
+    socket.once('connect', () => finish(true));
+    socket.once('error', () => finish(false));
+    socket.setTimeout(1000, () => finish(false));
+  });
+}
+
+/**
+ * After an unclean shutdown Postgres can leave a stale `postmaster.pid` behind,
+ * which makes `pg.start()` refuse to boot ("lock file already exists"). If no
+ * server is actually listening on the port, the pid file is stale — delete it
+ * so `pnpm dev` recovers on its own. Windows-safe (no signals / /proc probing).
+ */
+async function removeStalePidFile(dataDir: string): Promise<void> {
+  const pidFile = path.join(dataDir, 'postmaster.pid');
+  if (!existsSync(pidFile)) return;
+  if (await isPortListening(PORT)) return; // a live server owns it — leave it alone
+  console.log(`[dev-db] removing stale ${pidFile} (nothing listening on ${PORT})`);
+  await rm(pidFile, { force: true });
+}
 
 async function main(): Promise<void> {
   // this file: packages/db/src/testing/dev-db.ts -> repo root is 4 levels up
@@ -36,6 +65,7 @@ async function main(): Promise<void> {
     console.log(`[dev-db] initialising data dir ${dataDir}`);
     await pg.initialise();
   }
+  await removeStalePidFile(dataDir);
   await pg.start();
   if (!initialised) {
     await pg.createDatabase(DB_NAME);

@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import type { TaskView } from '../../data/types';
 import { useLiveInvalidation } from '../../data/useLiveInvalidation';
+import { useUiStore } from '../../store/uiStore';
 import { DetailPanel } from '../detail/DetailPanel';
 import { MainView } from '../main/MainView';
 import { OfflineBanner } from '../OfflineBanner';
@@ -13,6 +14,7 @@ import { Sidebar } from '../sidebar/Sidebar';
 export function AppShell({ viewKind }: { viewKind: TaskView['kind'] }) {
   const params = useParams();
   const { offline } = useAuth();
+  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
 
   // SSE lifecycle — targeted TanStack Query invalidation per event type;
   // resilient to a missing backend (capped quiet retries inside).
@@ -34,7 +36,7 @@ export function AppShell({ viewKind }: { viewKind: TaskView['kind'] }) {
       {offline && <OfflineBanner />}
       <div className="flex min-h-0 flex-1">
         <IconRail />
-        <Sidebar />
+        {!sidebarCollapsed && <Sidebar />}
         <MainView view={view} />
         <DetailPanel />
       </div>

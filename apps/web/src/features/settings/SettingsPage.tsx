@@ -10,7 +10,9 @@ import {
   Database,
   Download,
   Lock,
+  Moon,
   Palette,
+  Sun,
   Upload,
   User,
 } from 'lucide-react';
@@ -300,6 +302,27 @@ export function SettingsPage() {
             </Section>
 
             <Section icon={<Palette size={15} />} title="Appearance">
+              <Row label="Theme" hint="Dark is the default; light mirrors it in a clean near-white palette.">
+                <div className="flex overflow-hidden rounded-md border border-border" role="radiogroup" aria-label="Theme">
+                  {([
+                    { id: 'dark', label: 'Dark', icon: <Moon size={13} /> },
+                    { id: 'light', label: 'Light', icon: <Sun size={13} /> },
+                  ] as const).map((t) => (
+                    <button
+                      key={t.id}
+                      role="radio"
+                      aria-checked={prefs.theme === t.id}
+                      onClick={() => setPrefs({ theme: t.id })}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 text-xs transition-colors ${
+                        prefs.theme === t.id ? 'bg-accent text-white' : 'text-muted hover:bg-surface-hover'
+                      }`}
+                    >
+                      {t.icon}
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </Row>
               <Row label="Accent color" hint="Applies everywhere the blue accent is used.">
                 <div className="flex items-center gap-2" role="radiogroup" aria-label="Accent color">
                   {ACCENTS.map((a) => (
