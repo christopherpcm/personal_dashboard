@@ -6,7 +6,7 @@
  * (Tab cycles, Escape / outside-click close, focus restore).
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, FolderKanban, LogOut, Settings } from 'lucide-react';
+import { Check, FolderKanban, LogOut, Plus, Settings } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -26,7 +26,7 @@ const ROLE_INFO: Record<string, { label: string; desc: string }> = {
 };
 
 export function ProfileMenu() {
-  const { session, logout } = useAuth();
+  const { session, logout, createWorkspace } = useAuth();
   const workspaces = useWorkspaceStore((s) => s.workspaces);
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const setActiveWorkspace = useWorkspaceStore((s) => s.setActiveWorkspace);
@@ -36,8 +36,27 @@ export function ProfileMenu() {
   const qc = useQueryClient();
 
   const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [busy, setBusy] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   useFocusTrap(panelRef, open, () => setOpen(false));
+
+  const submitNewWorkspace = async () => {
+    const name = newName.trim();
+    if (!name || busy) return;
+    setBusy(true);
+    try {
+      await createWorkspace(name);
+      qc.clear(); // fresh workspace scope
+      setCreating(false);
+      setNewName('');
+      setOpen(false);
+      navigate('/today');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const displayName = session?.profile.displayName ?? 'User';
   const email = session?.profile.email ?? '';
@@ -109,27 +128,68 @@ export function ProfileMenu() {
               )}
             </div>
 
-            {/* Workspace switcher (only when there's more than one) */}
-            {workspaces.length > 1 && (
-              <div className="border-b border-border py-1">
-                <p className="px-4 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-faint">
-                  Switch workspace
-                </p>
-                {workspaces.map((w) => (
-                  <button
-                    key={w.id}
-                    role="menuitem"
-                    onClick={() => switchWorkspace(w.id)}
-                    className="flex w-full items-center gap-2 px-4 py-1.5 text-left text-sm text-text hover:bg-surface-hover"
-                  >
-                    <span className="min-w-0 flex-1 truncate">{w.name}</span>
-                    {w.id === activeWorkspaceId && (
-                      <Check size={14} className="shrink-0 text-accent" />
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
+            {/* Workspace switcher + create */}
+            <div className="border-b border-border py-1">
+              <p className="px-4 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-faint">
+                Switch workspace
+              </p>
+              {workspaces.map((w) => (
+                <button
+                  key={w.id}
+                  role="menuitem"
+                  onClick={() => switchWorkspace(w.id)}
+                  className="flex w-full items-center gap-2 px-4 py-1.5 text-left text-sm text-text hover:bg-surface-hover"
+                >
+                  <span className="min-w-0 flex-1 truncate">{w.name}</span>
+                  {w.id === activeWorkspaceId && <Check size={14} className="shrink-0 text-accent" />}
+                </button>
+              ))}
+              {creating ? (
+                <div className="px-4 py-2">
+                  <input
+                    autoFocus
+                    value={newName}
+                    placeholder="Workspace name"
+                    onChange={(e) => setNewName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void submitNewWorkspace();
+                      if (e.key === 'Escape') {
+                        setCreating(false);
+                        setNewName('');
+                      }
+                    }}
+                    className="w-full rounded border border-border bg-canvas px-2 py-1 text-sm text-text outline-none focus:border-accent"
+                  />
+                  <div className="mt-2 flex justify-end gap-2">
+                    <button
+                      onClick={() => {
+                        setCreating(false);
+                        setNewName('');
+                      }}
+                      className="rounded px-2 py-1 text-xs text-muted hover:text-text"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={() => void submitNewWorkspace()}
+                      disabled={!newName.trim() || busy}
+                      className="rounded bg-accent px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50"
+                    >
+                      {busy ? 'Creating…' : 'Create'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  role="menuitem"
+                  onClick={() => setCreating(true)}
+                  className="flex w-full items-center gap-2.5 px-4 py-1.5 text-left text-sm text-accent hover:bg-surface-hover"
+                >
+                  <Plus size={15} className="shrink-0" />
+                  New workspace
+                </button>
+              )}
+            </div>
 
             {/* Projects you're in */}
             <div className="border-b border-border py-1">

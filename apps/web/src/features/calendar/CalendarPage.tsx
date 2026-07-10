@@ -20,6 +20,7 @@ export function CalendarPage() {
   const { offline } = useAuth();
   const { data: lists } = useLists();
   const selectTask = useUiStore((s) => s.selectTask);
+  const selectedTaskId = useUiStore((s) => s.selectedTaskId);
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
 
@@ -45,7 +46,9 @@ export function CalendarPage() {
             <CalendarView lists={lists ?? []} onOpenTask={selectTask} />
           </div>
         </main>
-        <DetailPanel />
+        {/* Detail panel only occupies width when a task is open — otherwise the
+            calendar gets the full canvas (no idle watermark hogging ~40%). */}
+        {selectedTaskId && <DetailPanel />}
       </div>
     </div>
   );

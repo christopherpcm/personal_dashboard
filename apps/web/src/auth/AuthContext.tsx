@@ -135,21 +135,24 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
     setStatus('signedOut');
   }, [provider, resetWorkspaces]);
 
-  const createWorkspace = useCallback(
-    async (name: string) => {
-      const res = await apiFetch<{ workspace: { id: string; name: string; role: string } }>(
-        '/v1/workspaces',
-        {
-          method: 'POST',
-          body: { name },
-          skipWorkspaceHeader: true,
-        },
-      );
-      setWorkspaces([{ id: res.workspace.id, name: res.workspace.name, role: 'global_admin' }]);
-      setNeedsWorkspace(false);
-    },
-    [setWorkspaces],
-  );
+  const createWorkspace = useCallback(async (name: string) => {
+    const res = await apiFetch<{ workspace: { id: string; name: string; role: string } }>(
+      '/v1/workspaces',
+      {
+        method: 'POST',
+        body: { name },
+        skipWorkspaceHeader: true,
+      },
+    );
+    const nw = { id: res.workspace.id, name: res.workspace.name, role: 'global_admin' };
+    // Append to the existing list (don't clobber other workspaces) and make the
+    // new one active. Works for both the first workspace and additional ones.
+    const store = useWorkspaceStore.getState();
+    const existing = store.workspaces.filter((w) => w.id !== 'offline');
+    store.setWorkspaces([...existing, nw]);
+    store.setActiveWorkspace(nw.id);
+    setNeedsWorkspace(false);
+  }, []);
 
   const value = useMemo<AuthContextValue>(
     () => ({
