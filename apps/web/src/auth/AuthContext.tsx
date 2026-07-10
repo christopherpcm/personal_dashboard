@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { apiFetch, configureApiClient, NetworkError } from '../lib/api/client';
+import { ApiError, apiFetch, configureApiClient, NetworkError } from '../lib/api/client';
 import { getActiveWorkspaceId, useWorkspaceStore } from '../store/workspaceStore';
 import type { AuthProvider, AuthSession } from './AuthProvider';
 import { isOidcConfigured } from './AuthProvider';
@@ -69,11 +69,21 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
         setOffline(true);
         setNeedsWorkspace(false);
         setWorkspaces([{ id: 'offline', name: 'Offline workspace', role: 'global_admin' }]);
+      } else if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        // Stale/expired/invalid token: don't leave the app "signed in" with no
+        // workspace (every scoped call would keep 401ing). Clear the session so
+        // the user re-logs and gets a fresh token.
+        await provider.logout();
+        resetWorkspaces();
+        setSession(null);
+        setNeedsWorkspace(false);
+        setOffline(false);
+        setStatus('signedOut');
       } else {
         throw err;
       }
     }
-  }, [setWorkspaces]);
+  }, [provider, resetWorkspaces, setWorkspaces]);
 
   useEffect(() => {
     let cancelled = false;
