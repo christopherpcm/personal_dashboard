@@ -3,6 +3,8 @@
  * start the hono server (API + SSE + healthz + static frontend).
  */
 import { migrateWithLock } from '@flowtick/db';
+import { configureCalendarSync } from './calendarSync/config';
+import { startCalendarSyncJobs } from './calendarSync/jobs';
 import { loadEnv } from './env';
 import { startNotifyJobs } from './jobs/notifyJobs';
 import { startStatsScheduler } from './jobs/scheduler';
@@ -26,8 +28,23 @@ async function main(): Promise<void> {
 
   console.log(`[api] listening on ${server.url} (healthz: ${server.url}/healthz)`);
 
+  // Calendar sync: env-gated OAuth config (dormant unless a provider's
+  // client id/secret pair is set), then the advisory-locked 15-min sync cron.
+  if (env.calendarSync) {
+    configureCalendarSync({
+      google: env.calendarSync.google,
+      microsoft: env.calendarSync.microsoft,
+      msTenant: env.calendarSync.msTenant,
+      appUrl: env.calendarSync.appUrl,
+    });
+  }
+
   const stopStatsScheduler = startStatsScheduler(server.deps);
   startNotifyJobs({ sql: server.deps.sql, db: server.deps.db });
+  const stopCalendarSyncJobs = startCalendarSyncJobs({
+    sql: server.deps.sql,
+    db: server.deps.db,
+  });
 
   let shuttingDown = false;
   const shutdown = async (signal: string) => {
@@ -36,6 +53,7 @@ async function main(): Promise<void> {
     console.log(`[api] ${signal} received — shutting down`);
     try {
       stopStatsScheduler();
+      stopCalendarSyncJobs.stop();
       await server.close();
     } finally {
       process.exit(0);

@@ -6,6 +6,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
+  CalendarSync,
   Check,
   Database,
   Download,
@@ -22,6 +23,7 @@ import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../../auth/AuthContext';
+import { CalendarSyncSettings } from '../calendarSync/CalendarSyncSettings';
 import { OfflineBanner } from '../../components/OfflineBanner';
 import { IconRail } from '../../components/rail/IconRail';
 import { useWorkspaceStore } from '../../store/workspaceStore';
@@ -384,6 +386,10 @@ export function SettingsPage() {
               >
                 <span className="text-xs text-faint">On for everyone</span>
               </Row>
+            </Section>
+
+            <Section icon={<CalendarSync size={15} />} title="Calendar sync">
+              <CalendarSyncSettings />
             </Section>
 
             <Section icon={<Database size={15} />} title="Data">

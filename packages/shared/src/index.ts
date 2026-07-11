@@ -8,3 +8,4 @@ export * from './stats';
 export * from './tasks';
 export * from './templates';
 export * from './notify';
+export * from './calendarSync';

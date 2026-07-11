@@ -18,8 +18,10 @@ import { format } from 'date-fns';
 
 import { useTasks, useTasksInRange, useUpdateTask } from '../../data/hooks';
 import type { List, Task } from '../../data/types';
+import { useBusyOverlay } from '../calendarSync/useBusyOverlay';
 import { isDone, taskColor } from './taskViewHelpers';
 import './calendar.css';
+import '../calendarSync/busyOverlay.css';
 
 type CalView = 'month' | 'week' | 'day' | 'agenda';
 
@@ -137,9 +139,15 @@ export function CalendarView({
     [everyTask],
   );
 
+  // Busy-time overlay from connected external calendars (empty when none).
+  const busy = useBusyOverlay(range);
+
   const events = useMemo(
-    () => eventsFromTasks(rangeTasks ?? [], lists),
-    [rangeTasks, lists],
+    () => {
+      const taskEvents = eventsFromTasks(rangeTasks ?? [], lists);
+      return busy.show ? [...taskEvents, ...busy.events] : taskEvents;
+    },
+    [rangeTasks, lists, busy.show, busy.events],
   );
 
   function changeView(v: CalView) {
@@ -204,6 +212,19 @@ export function CalendarView({
             )}
           </div>
           <span className="text-sm font-semibold text-text">{title}</span>
+          {busy.count > 0 && (
+            <button
+              onClick={() => busy.setShow(!busy.show)}
+              aria-pressed={busy.show}
+              title="Toggle busy times from your connected calendars"
+              className={`flex items-center gap-1.5 rounded border border-border px-2 py-1 text-xs transition-colors hover:bg-surface-hover ${
+                busy.show ? 'text-text' : 'text-muted'
+              }`}
+            >
+              <span className="ft-busy-swatch h-3 w-3 rounded-sm" />
+              Busy
+            </button>
+          )}
           <div className="ml-auto flex items-center gap-1">
             <button
               aria-label="Previous"
@@ -243,6 +264,8 @@ export function CalendarView({
             firstDay={1}
             eventContent={renderEvent}
             eventDidMount={(info) => {
+              // Busy background events carry no task color and stay hatched.
+              if (info.event.extendedProps.busy) return;
               info.el.style.setProperty(
                 '--ft-ev-color',
                 String(info.event.extendedProps.color ?? 'var(--accent)'),
