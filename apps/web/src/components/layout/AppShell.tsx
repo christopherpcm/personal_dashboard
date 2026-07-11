@@ -16,6 +16,7 @@ export function AppShell({ viewKind }: { viewKind: TaskView['kind'] }) {
   const params = useParams();
   const { offline } = useAuth();
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
+  const selectedTaskId = useUiStore((s) => s.selectedTaskId);
 
   // SSE lifecycle — targeted TanStack Query invalidation per event type;
   // resilient to a missing backend (capped quiet retries inside).
@@ -39,7 +40,9 @@ export function AppShell({ viewKind }: { viewKind: TaskView['kind'] }) {
         <IconRail />
         {!sidebarCollapsed && <Sidebar />}
         <MainView view={view} />
-        <DetailPanel />
+        {/* Detail panel only takes width when a task is open (click again, X,
+            or Esc collapses it) — the main column gets the full canvas otherwise. */}
+        {selectedTaskId && <DetailPanel />}
       </div>
       {/* Bottom-center undo/notification toasts (list-UX bundle). */}
       <ToastHost />

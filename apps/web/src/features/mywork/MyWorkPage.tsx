@@ -63,6 +63,7 @@ export function MyWorkPage() {
   const { offline } = useAuth();
   useLiveInvalidation(!offline);
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
+  const selectedTaskId = useUiStore((s) => s.selectedTaskId);
 
   return (
     <div className="flex h-full flex-col">
@@ -71,7 +72,8 @@ export function MyWorkPage() {
         <IconRail />
         {!sidebarCollapsed && <Sidebar />}
         <MyWorkMain />
-        <DetailPanel />
+        {/* Only takes width when a task is open (X / re-click / Esc collapses). */}
+        {selectedTaskId && <DetailPanel />}
       </div>
     </div>
   );
