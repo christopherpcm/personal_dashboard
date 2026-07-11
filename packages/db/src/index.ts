@@ -15,5 +15,6 @@ export * from './jobs';
 export * from './stats';
 export * from './tasks';
 export * from './notify';
+export * from './calendarSync';
 export * from './seed';
 export { devSubForEmail } from './dev-identity';

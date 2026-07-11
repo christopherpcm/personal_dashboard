@@ -1,0 +1,41 @@
+/**
+ * Muted, hatched background blocks for external "busy" times overlaid on the
+ * FlowTick calendar. Scoped under .ft-calendar so it never leaks. Background
+ * events are non-interactive by nature; pointer-events:none makes that
+ * explicit so a busy block never swallows a click meant for a task bar.
+ */
+.ft-calendar .fc-bg-event.ft-busy,
+.ft-calendar .fc-event.ft-busy {
+  background-color: var(--surface-hover);
+  background-image: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--text-faint) 22%, transparent),
+    color-mix(in srgb, var(--text-faint) 22%, transparent) 5px,
+    transparent 5px,
+    transparent 10px
+  );
+  opacity: 0.65;
+  border: none;
+  pointer-events: none;
+}
+
+.ft-calendar .fc-bg-event.ft-busy .fc-event-title {
+  color: var(--text-faint);
+  font-size: 10px;
+  font-style: italic;
+  padding: 1px 3px;
+}
+
+/* Legend swatch shown on the calendar toolbar toggle (outside .ft-calendar). */
+.ft-busy-swatch {
+  display: inline-block;
+  background-color: var(--surface-hover);
+  background-image: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--text-faint) 40%, transparent),
+    color-mix(in srgb, var(--text-faint) 40%, transparent) 3px,
+    transparent 3px,
+    transparent 6px
+  );
+  border: 1px solid var(--border);
+}

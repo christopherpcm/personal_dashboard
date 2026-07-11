@@ -3,6 +3,8 @@ import { envelope, onError } from './errors';
 import { authMiddleware } from './middleware/auth';
 import { workspaceGate } from './middleware/workspace';
 import { bootstrapRoutes } from './routes/bootstrap';
+import { calendarSyncCallbackRoute } from './routes/calendarSync/callback';
+import { calendarSyncRoutes } from './routes/calendarSync';
 import { devLoginRoutes } from './routes/devLogin';
 import { eventStreamRoute, eventTicketRoutes } from './routes/events';
 import { listRoutes } from './routes/lists';
@@ -52,6 +54,10 @@ export function createApp(deps: AppDeps): Hono<import('./types').AppEnv> {
   // 3. SSE stream (single-use ticket auth)
   app.route('/v1', eventStreamRoute(deps));
 
+  // 3b. Calendar-sync OAuth callback — state-authenticated (no Bearer token),
+  // so it must sit OUTSIDE the auth middleware like the SSE stream.
+  app.route('/v1', calendarSyncCallbackRoute(deps));
+
   // 4 + 5. authenticated API
   const v1 = new Hono<import('./types').AppEnv>();
   v1.use('*', authMiddleware(deps));
@@ -66,6 +72,7 @@ export function createApp(deps: AppDeps): Hono<import('./types').AppEnv> {
   v1.route('/', projectRoutes(deps));
   v1.route('/', statsRoutes(deps));
   v1.route('/', notifyRoutes(deps));
+  v1.route('/', calendarSyncRoutes(deps));
   v1.route('/', eventTicketRoutes(deps));
   app.route('/v1', v1);
 

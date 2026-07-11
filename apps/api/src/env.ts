@@ -8,6 +8,24 @@ export interface CognitoConfig {
   region: string | undefined;
 }
 
+/** OAuth client credentials for one calendar provider (null = not configured). */
+export interface CalendarProviderCredsEnv {
+  clientId: string;
+  clientSecret: string;
+}
+
+/**
+ * Calendar-sync config (Wave 3). Each provider is enabled only when BOTH its
+ * id and secret are set — otherwise it stays dormant (like Cognito/VAPID).
+ */
+export interface CalendarSyncEnv {
+  google: CalendarProviderCredsEnv | null;
+  microsoft: CalendarProviderCredsEnv | null;
+  msTenant: string;
+  /** Redirect base: `${appUrl}/v1/calendar-sync/callback/{provider}`. */
+  appUrl: string;
+}
+
 export interface ApiEnv {
   databaseUrl: string;
   port: number;
@@ -16,6 +34,16 @@ export interface ApiEnv {
   cognito: CognitoConfig | null;
   devJwtSecret: string;
   webDistDir: string;
+  /** Optional so partial ApiEnv literals (e.g. the verifier config) still type. */
+  calendarSync?: CalendarSyncEnv;
+}
+
+/** Both id+secret must be present for a provider to be considered configured. */
+function calendarCreds(
+  id: string | undefined,
+  secret: string | undefined,
+): CalendarProviderCredsEnv | null {
+  return id && secret ? { clientId: id, clientSecret: secret } : null;
 }
 
 /**
@@ -52,14 +80,22 @@ export function loadEnv(env: NodeJS.ProcessEnv = process.env): ApiEnv {
   // Default: ../web/dist relative to apps/api (only served if it exists).
   const defaultWebDist = fileURLToPath(new URL('../../web/dist', import.meta.url));
 
+  const appUrl = env.APP_URL ?? 'http://localhost:5173';
+
   return {
     databaseUrl,
     // 8787 local default (8080 is often reserved on Windows); prod sets PORT=8080 explicitly.
     port: Number(env.PORT ?? 8787),
     isProd,
-    appUrl: env.APP_URL ?? 'http://localhost:5173',
+    appUrl,
     cognito,
     devJwtSecret: env.DEV_JWT_SECRET ?? DEFAULT_DEV_JWT_SECRET,
     webDistDir: env.WEB_DIST_DIR ? path.resolve(env.WEB_DIST_DIR) : defaultWebDist,
+    calendarSync: {
+      google: calendarCreds(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
+      microsoft: calendarCreds(env.MS_CLIENT_ID, env.MS_CLIENT_SECRET),
+      msTenant: env.MS_TENANT ?? 'common',
+      appUrl,
+    },
   };
 }
