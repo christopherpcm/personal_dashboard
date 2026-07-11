@@ -102,6 +102,8 @@ export interface UpdateTaskPatch {
   status?: Task['status'];
   /** Replaces the full tag set. */
   tagIds?: string[];
+  /** Wave 3: expected duration for auto-scheduling (minutes); null clears it. */
+  durationMinutes?: number | null;
 }
 
 export interface SubtaskPatch {

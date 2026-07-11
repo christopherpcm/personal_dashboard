@@ -22,6 +22,7 @@ import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../../auth/AuthContext';
+import { AutoScheduleSettings } from '../autoschedule/AutoScheduleSettings';
 import { OfflineBanner } from '../../components/OfflineBanner';
 import { IconRail } from '../../components/rail/IconRail';
 import { useWorkspaceStore } from '../../store/workspaceStore';
@@ -385,6 +386,8 @@ export function SettingsPage() {
                 <span className="text-xs text-faint">On for everyone</span>
               </Row>
             </Section>
+
+            <AutoScheduleSettings />
 
             <Section icon={<Database size={15} />} title="Data">
               <Row label="Export" hint="Your lists, tasks, tags and habits in this workspace.">

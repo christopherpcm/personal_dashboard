@@ -7,3 +7,4 @@ export * from './projects';
 export * from './stats';
 export * from './tasks';
 export * from './notify';
+export * from './schedule';

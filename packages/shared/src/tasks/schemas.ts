@@ -61,6 +61,8 @@ export const updateTaskInput = z
     listId: z.uuid().optional(),
     /** Replace the full tag set (owner-scoped tags only). */
     tagIds: z.array(z.uuid()).max(50).optional(),
+    /** Wave 3: expected duration for auto-scheduling (minutes; null = unsized). */
+    durationMinutes: z.number().int().min(1).max(1440).nullable().optional(),
     sortOrder: z.number().finite().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, { message: 'Empty patch' });

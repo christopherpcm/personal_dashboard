@@ -57,6 +57,8 @@ interface WireTask {
   dueAt: string | null;
   startAt: string | null;
   isAllDay: boolean;
+  durationMinutes: number | null;
+  autoScheduled: boolean;
   listId: string | null;
   projectId: string | null;
   recurrenceRrule: string | null;
@@ -126,6 +128,8 @@ function mapTask(w: WireTask): Task {
     dueAt: opt(w.dueAt),
     startAt: opt(w.startAt),
     isAllDay: w.isAllDay,
+    durationMinutes: opt(w.durationMinutes),
+    autoScheduled: w.autoScheduled ?? false,
     listId: opt(w.listId),
     projectId: opt(w.projectId),
     recurrenceRrule: opt(w.recurrenceRrule),

@@ -82,6 +82,12 @@
   text-decoration: line-through;
 }
 
+/* Auto-scheduled placements: dashed left border marks them as scheduler-made. */
+.ft-calendar .fc-event.ft-event-auto {
+  border-left-style: dashed;
+  border-left-color: var(--accent);
+}
+
 /* timegrid slots */
 .ft-calendar .fc-timegrid-slot-label-cushion,
 .ft-calendar .fc-list-day-text,
