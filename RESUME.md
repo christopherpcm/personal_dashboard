@@ -1,6 +1,17 @@
 # FlowTick — build checkpoint
 
-_Last updated: 2026-07-08 — **Waves 0, 1, and 2 ALL COMPLETE and merged on `main`.**_
+_Last updated: 2026-07-10 — Waves 0–2 complete on `main` + app-frame/member fixes.
+**Wave 3 IN FLIGHT** (4 Opus agents, worktrees): `wave3/list-ux` (../Todo-app-wt-listux —
+undo toast, keyboard triage, multi-select batch bar), `wave3/data-features`
+(../Todo-app-wt-datafeat — My Work view, /task/:id deep links, time-spent + duration,
+task templates), `wave3/calendar-sync` (../Todo-app-wt-calsync — credential-gated
+Google/Outlook two-way sync, busy overlay), `wave3/autoschedule` (../Todo-app-wt-autosched —
+opt-in auto-scheduling, default OFF, Settings toggle). Schema pre-work for all four is
+already on main (migration 0002: task_templates, calendar_accounts, tasks.duration_minutes/
+auto_scheduled). Merge order suggestion: list-ux → data-features → calendar-sync →
+autoschedule; expected conflict spots: SettingsPage (2 sections), CalendarView/CalendarPage,
+app.ts/index.ts/indexes, lockfile. On interruption: WIP-commit each worktree and relaunch
+finisher agents per branch (proven recipe)._
 
 ## Verified state of `main`
 - **334 tests green** (shared 131, db 24, api 179), typecheck/lint clean, web + api builds pass.
