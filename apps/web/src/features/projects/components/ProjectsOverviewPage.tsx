@@ -15,12 +15,12 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../auth/AuthContext';
 import { OfflineBanner } from '../../../components/OfflineBanner';
 import { IconRail } from '../../../components/rail/IconRail';
-import { Sidebar } from '../../../components/sidebar/Sidebar';
 import { useUiStore } from '../../../store/uiStore';
 import { useProjectsOverview, useWorkspaceRole } from '../hooks';
 import type { Role } from '../permissions';
 import { canCreateProject } from '../permissions';
 import type { ProjectOverviewCard } from '../types';
+import { ProjectsSidebar } from './ProjectsSidebar';
 import { CreateProjectDialog } from './SidebarProjects';
 import { Avatar } from './ui';
 
@@ -180,7 +180,7 @@ export function ProjectsOverviewPage() {
       {offline && <OfflineBanner />}
       <div className="flex min-h-0 flex-1">
         <IconRail />
-        {!sidebarCollapsed && <Sidebar />}
+        {!sidebarCollapsed && <ProjectsSidebar />}
         <main className="flex h-full min-w-0 flex-1 flex-col bg-canvas">
           <header className="flex h-14 shrink-0 items-center gap-3 px-5">
             <button

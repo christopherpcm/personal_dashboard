@@ -3,7 +3,6 @@ import {
   Briefcase,
   CalendarDays,
   CheckSquare,
-  ChevronsUpDown,
   Inbox as InboxIcon,
   List as ListIcon,
   Sun,
@@ -14,10 +13,10 @@ import { NavLink } from 'react-router-dom';
 
 import { useSidebarCounts } from '../../data/hooks';
 import { SidebarProjects } from '../../features/projects/components/SidebarProjects';
-import { useWorkspaceStore } from '../../store/workspaceStore';
 import { SidebarFilters } from './SidebarFilters';
 import { SidebarLists } from './SidebarLists';
 import { SidebarTags } from './SidebarTags';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 function Row({
   to,
@@ -60,11 +59,6 @@ function SectionHeader({ label }: { label: string }) {
 /** Zone 2 — list sidebar (~280px). */
 export function Sidebar() {
   const { data: counts } = useSidebarCounts();
-  const workspaces = useWorkspaceStore((s) => s.workspaces);
-  const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
-  const setActiveWorkspace = useWorkspaceStore((s) => s.setActiveWorkspace);
-
-  const activeWs = workspaces.find((w) => w.id === activeWorkspaceId);
   const dayOfMonth = new Date().getDate();
 
   return (
@@ -119,20 +113,7 @@ export function Sidebar() {
         <span className="hidden">{dayOfMonth}</span>
       </div>
 
-      {/* Workspace switcher stub (Wave 1 makes this a real menu) */}
-      <button
-        title="Switch workspace"
-        onClick={() => {
-          const idx = workspaces.findIndex((w) => w.id === activeWorkspaceId);
-          const next = workspaces[(idx + 1) % Math.max(workspaces.length, 1)];
-          if (next) setActiveWorkspace(next.id);
-        }}
-        className="flex h-11 shrink-0 items-center gap-2 border-t border-border px-4 text-left text-xs text-muted hover:bg-surface-hover"
-      >
-        <span className="h-2 w-2 rounded-full bg-accent" />
-        <span className="min-w-0 flex-1 truncate">{activeWs?.name ?? 'No workspace'}</span>
-        <ChevronsUpDown size={14} />
-      </button>
+      <WorkspaceSwitcher />
     </aside>
   );
 }

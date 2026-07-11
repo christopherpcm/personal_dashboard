@@ -10,9 +10,10 @@ import { useParams, useSearchParams } from 'react-router-dom';
 
 import { useAuth } from '../../../auth/AuthContext';
 import { IconRail } from '../../../components/rail/IconRail';
-import { Sidebar } from '../../../components/sidebar/Sidebar';
 import { OfflineBanner } from '../../../components/OfflineBanner';
+import { useUiStore } from '../../../store/uiStore';
 import { useWorkspaceStore } from '../../../store/workspaceStore';
+import { ProjectsSidebar } from './ProjectsSidebar';
 import {
   useBacklog,
   useBoard,
@@ -212,6 +213,7 @@ export function ProjectPage() {
   const params = useParams();
   const { offline } = useAuth();
   const projectId = params.projectId ?? '';
+  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
   // The workspace-scoped queries below need X-Workspace-Id; wait until the
   // workspace store is hydrated so we never fire a header-less request that
   // 400s and sticks (the store rehydrates synchronously from localStorage on
@@ -223,7 +225,7 @@ export function ProjectPage() {
       {offline && <OfflineBanner />}
       <div className="flex min-h-0 flex-1">
         <IconRail />
-        <Sidebar />
+        {!sidebarCollapsed && <ProjectsSidebar />}
         {!projectId ? (
           <main className="flex h-full flex-1 items-center justify-center bg-canvas text-sm text-faint">
             No project selected.
