@@ -106,6 +106,7 @@ export function TaskGroup({
                   <TaskRow
                     task={t}
                     lists={lists}
+                    viewId={viewId}
                     sortable={!!group.sortable}
                     trashMode={!!group.trashMode}
                   />

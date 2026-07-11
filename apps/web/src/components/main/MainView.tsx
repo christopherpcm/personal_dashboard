@@ -14,6 +14,9 @@ import {
   supportsViewModes,
   viewIdOf,
 } from '../../features/views/taskViewHelpers';
+import { BatchBar } from '../../features/listux/BatchBar';
+import { KeyboardTriage } from '../../features/listux/KeyboardTriage';
+import { ListUxProvider } from '../../features/listux/ListUxContext';
 import { useUiStore } from '../../store/uiStore';
 import { QuickAdd } from './QuickAdd';
 import { TaskGroup } from './TaskGroup';
@@ -157,6 +160,7 @@ export function MainView({ view }: { view: TaskView }) {
   const selectTask = useUiStore((s) => s.selectTask);
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
+  const collapsedGroups = useUiStore((s) => s.collapsedGroups);
 
   const viewId = viewIdOf(view);
   const switchable = supportsViewModes(view);
@@ -185,6 +189,24 @@ export function MainView({ view }: { view: TaskView }) {
   }, [visibleTasks, view, sortMode]);
 
   const isEmpty = !isLoading && groups.every((g) => g.tasks.length === 0);
+
+  // Keyboard triage + multi-select run on standard task lists, not trash/completed.
+  const listuxActive = view.kind !== 'trash' && view.kind !== 'completed';
+  // Flat visible order across groups (collapsed groups excluded, ids deduped) —
+  // drives j/k navigation and shift-click range selection.
+  const orderedTasks = useMemo(() => {
+    const seen = new Set<string>();
+    const out: Task[] = [];
+    for (const g of groups) {
+      if (collapsedGroups[`${viewId}:${g.id}`]) continue;
+      for (const t of g.tasks) {
+        if (seen.has(t.id)) continue;
+        seen.add(t.id);
+        out.push(t);
+      }
+    }
+    return out;
+  }, [groups, collapsedGroups, viewId]);
 
   // Quick-add targets the current list, otherwise Inbox (matches TickTick).
   const targetList =
@@ -220,28 +242,32 @@ export function MainView({ view }: { view: TaskView }) {
       </header>
 
       {mode === 'list' ? (
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
-          {showQuickAdd && targetList && (
-            <QuickAdd
-              targetListId={targetList.id}
-              targetListName={targetList.name}
-              defaultTagIds={defaultTagIds}
-            />
-          )}
+        <ListUxProvider viewId={viewId} active={listuxActive} tasks={orderedTasks}>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
+            {showQuickAdd && targetList && (
+              <QuickAdd
+                targetListId={targetList.id}
+                targetListName={targetList.name}
+                defaultTagIds={defaultTagIds}
+              />
+            )}
 
-          {groups.map((g) => (
-            <TaskGroup key={g.id} group={g} viewId={viewId} lists={allLists} />
-          ))}
+            {groups.map((g) => (
+              <TaskGroup key={g.id} group={g} viewId={viewId} lists={allLists} />
+            ))}
 
-          {isEmpty && (
-            <div className="flex h-64 flex-col items-center justify-center gap-3">
-              <Watermark />
-              <p className="text-sm text-faint">
-                {view.kind === 'trash' ? 'Trash is empty' : 'No tasks here yet'}
-              </p>
-            </div>
-          )}
-        </div>
+            {isEmpty && (
+              <div className="flex h-64 flex-col items-center justify-center gap-3">
+                <Watermark />
+                <p className="text-sm text-faint">
+                  {view.kind === 'trash' ? 'Trash is empty' : 'No tasks here yet'}
+                </p>
+              </div>
+            )}
+          </div>
+          <KeyboardTriage />
+          <BatchBar />
+        </ListUxProvider>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col px-5 pb-4">
           {mode === 'kanban' && (
