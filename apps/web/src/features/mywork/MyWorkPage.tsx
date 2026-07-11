@@ -14,7 +14,7 @@ import { TaskGroup } from '../../components/main/TaskGroup';
 import { Watermark } from '../../components/main/Watermark';
 import { IconRail } from '../../components/rail/IconRail';
 import { Sidebar } from '../../components/sidebar/Sidebar';
-import { useLists, useMyWork } from '../../data/hooks';
+import { useLists, useMyWork, useProjects } from '../../data/hooks';
 import { useLiveInvalidation } from '../../data/useLiveInvalidation';
 import { useUiStore } from '../../store/uiStore';
 import { buildMyWorkGroups } from './myWorkGroups';
@@ -24,6 +24,7 @@ const VIEW_ID = 'mywork';
 function MyWorkMain() {
   const { data: tasks, isLoading } = useMyWork();
   const { data: lists } = useLists();
+  const { data: projects } = useProjects();
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
 
@@ -46,7 +47,13 @@ function MyWorkMain() {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
         {groups.map((g) => (
-          <TaskGroup key={g.id} group={g} viewId={VIEW_ID} lists={lists ?? []} />
+          <TaskGroup
+            key={g.id}
+            group={g}
+            viewId={VIEW_ID}
+            lists={lists ?? []}
+            projects={projects ?? []}
+          />
         ))}
         {isEmpty && (
           <div className="flex h-64 flex-col items-center justify-center gap-3">

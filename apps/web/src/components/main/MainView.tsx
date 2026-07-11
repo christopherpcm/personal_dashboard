@@ -254,7 +254,13 @@ export function MainView({ view }: { view: TaskView }) {
             )}
 
             {groups.map((g) => (
-              <TaskGroup key={g.id} group={g} viewId={viewId} lists={allLists} />
+              <TaskGroup
+                key={g.id}
+                group={g}
+                viewId={viewId}
+                lists={allLists}
+                projects={projects ?? []}
+              />
             ))}
 
             {isEmpty && (

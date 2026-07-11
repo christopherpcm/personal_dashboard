@@ -2,7 +2,7 @@ import { useSortable } from '@dnd-kit/sortable';
 import { Check, RotateCcw } from 'lucide-react';
 
 import { useRestoreTask, useToggleComplete } from '../../data/hooks';
-import type { List, Task } from '../../data/types';
+import type { List, Project, Task } from '../../data/types';
 import { useListUx } from '../../features/listux/ListUxContext';
 import { useTaskActions } from '../../features/listux/useTaskActions';
 import { dueKind, formatDue } from '../../lib/dates';
@@ -14,6 +14,12 @@ const RING: Record<Task['priority'], string> = {
   low: 'border-p-low',
   none: 'border-[#4A4A4A]',
 };
+
+/** Subtle color tint for the project-origin chip (falls back for non-hex). */
+function projectChipStyle(color: string): { background: string; color: string } {
+  const isHex6 = /^#[0-9a-f]{6}$/i.test(color);
+  return { background: isHex6 ? `${color}1f` : 'var(--accent-soft)', color };
+}
 
 function dueClass(task: Task): string {
   if (!task.dueAt) return 'text-faint';
@@ -31,12 +37,15 @@ function dueClass(task: Task): string {
 export function TaskRow({
   task,
   lists,
+  projects,
   viewId,
   sortable = false,
   trashMode = false,
 }: {
   task: Task;
   lists: List[];
+  /** For project tasks, the origin chip (color + key) replaces the list-name meta. */
+  projects: Project[];
   /** Owning view id — keys the highlight / multi-select state. */
   viewId: string;
   /** Row participates in the group's drag-to-reorder. */
@@ -65,6 +74,7 @@ export function TaskRow({
   const detailOpen = selectedTaskId === task.id;
   const selectionMode = !!listux?.active && selectionCount > 0;
   const listName = task.listId ? (lists.find((l) => l.id === task.listId)?.name ?? '') : '';
+  const project = task.projectId ? projects.find((p) => p.id === task.projectId) : undefined;
 
   const bg = multiSelected
     ? 'bg-selected'
@@ -132,10 +142,26 @@ export function TaskRow({
       </span>
 
       <span className="flex shrink-0 items-center gap-2 text-xs">
-        {/* "Hide Details" (view menu §10.4) suppresses the row meta */}
-        {!hideDetails && listName && (
-          <span className={done ? 'text-faint' : 'text-muted'}>{listName}</span>
-        )}
+        {/* "Hide Details" (view menu §10.4) suppresses the row meta. Project
+            tasks show a colored origin chip (key + color) in place of a list name. */}
+        {!hideDetails &&
+          (project ? (
+            <span
+              title={project.name}
+              style={projectChipStyle(project.color)}
+              className={`flex items-center gap-1 rounded-sm px-1.5 py-[1px] text-[11px] font-medium ${
+                done ? 'opacity-60' : ''
+              }`}
+            >
+              <span
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ background: project.color }}
+              />
+              {project.key}
+            </span>
+          ) : (
+            listName && <span className={done ? 'text-faint' : 'text-muted'}>{listName}</span>
+          ))}
         {!hideDetails && task.dueAt && (
           <span className={dueClass(task)}>{formatDue(task.dueAt)}</span>
         )}

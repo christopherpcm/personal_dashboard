@@ -11,7 +11,7 @@ import { format } from 'date-fns';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
 import { usePostponeTasks, useReorderTask } from '../../data/hooks';
-import type { List, Task } from '../../data/types';
+import type { List, Project, Task } from '../../data/types';
 import { useUiStore } from '../../store/uiStore';
 import { TaskRow } from './TaskRow';
 
@@ -33,10 +33,13 @@ export function TaskGroup({
   group,
   viewId,
   lists,
+  projects = [],
 }: {
   group: TaskGroupModel;
   viewId: string;
   lists: List[];
+  /** Threaded to TaskRow for the project-origin chip. */
+  projects?: Project[];
 }) {
   const key = `${viewId}:${group.id}`;
   const collapsed = useUiStore((s) => !!s.collapsedGroups[key]);
@@ -106,6 +109,7 @@ export function TaskGroup({
                   <TaskRow
                     task={t}
                     lists={lists}
+                    projects={projects}
                     viewId={viewId}
                     sortable={!!group.sortable}
                     trashMode={!!group.trashMode}
