@@ -169,3 +169,83 @@ export function parseQuickAdd(
 
   return { title, dueAt, isAllDay, priority, tagNames, listName, tokens: sorted };
 }
+
+export interface ParsedDateAndPriority {
+  /** Raw input minus the recognized date/priority tokens, whitespace collapsed. */
+  title: string;
+  dueAt?: string;
+  isAllDay?: boolean;
+  priority?: Priority;
+}
+
+/**
+ * Parse ONLY chrono dates + `!priority` from `raw`, strip the recognized
+ * tokens, and return the cleaned title. Deliberately does NOT touch `#tag` or
+ * `~list` markers — in project context those are personal, owner-scoped
+ * concepts, so they must stay literal text in the title.
+ */
+export function parseDateAndPriority(raw: string): ParsedDateAndPriority {
+  const ranges: { start: number; end: number }[] = [];
+  let priority: Priority | undefined;
+
+  // First `!priority` wins (same rule as the full quick-add parser).
+  PRIORITY_RE.lastIndex = 0;
+  for (let m = PRIORITY_RE.exec(raw); m; m = PRIORITY_RE.exec(raw)) {
+    if (priority !== undefined) break;
+    const lead = m[1] ?? '';
+    const text = m[2] ?? '';
+    const value = m[3] ?? '';
+    const start = m.index + lead.length;
+    priority = PRIORITY_MAP[value.toLowerCase()];
+    ranges.push({ start, end: start + text.length });
+  }
+
+  // Blank the priority token so "!low" etc. never confuses chrono.
+  let dateInput = raw;
+  for (const r of ranges) {
+    dateInput = dateInput.slice(0, r.start) + ' '.repeat(r.end - r.start) + dateInput.slice(r.end);
+  }
+  let dueAt: string | undefined;
+  let isAllDay: boolean | undefined;
+  const [first] = chrono.parse(dateInput, new Date(), { forwardDate: true });
+  if (first) {
+    ranges.push({ start: first.index, end: first.index + first.text.length });
+    isAllDay = !first.start.isCertain('hour');
+    dueAt = first.start.date().toISOString();
+  }
+
+  const sorted = ranges.sort((a, b) => a.start - b.start);
+  let title = '';
+  let cursor = 0;
+  for (const r of sorted) {
+    title += raw.slice(cursor, r.start);
+    cursor = r.end;
+  }
+  title += raw.slice(cursor);
+  title = title.replace(/\s+/g, ' ').trim();
+
+  return { title, dueAt, isAllDay, priority };
+}
+
+export interface ParsedProjectTaskInput {
+  title: string;
+  dueAt?: string;
+  priority?: Priority;
+}
+
+/**
+ * Project-task convenience over {@link parseDateAndPriority}: normalizes an
+ * all-day due date to the start of the local day. Project tasks have no
+ * separate all-day flag, so this mirrors the personal all-day convention
+ * (an undated/all-day due lands at local midnight → the right calendar day).
+ */
+export function parseProjectTaskInput(raw: string): ParsedProjectTaskInput {
+  const { title, dueAt, isAllDay, priority } = parseDateAndPriority(raw);
+  let due = dueAt;
+  if (due && isAllDay) {
+    const d = new Date(due);
+    d.setHours(0, 0, 0, 0);
+    due = d.toISOString();
+  }
+  return { title, dueAt: due, priority };
+}

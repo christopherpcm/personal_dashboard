@@ -18,6 +18,7 @@ import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
+import { parseProjectTaskInput } from '../../../lib/quickadd/parse';
 import { useCreateProjectTask, useMoveBoardTask, useUpdateProjectTask } from '../hooks';
 import type { BoardData, ProjectMember, ProjectTask } from '../types';
 import { STATUS_LABELS } from '../types';
@@ -78,25 +79,28 @@ function AddCard({
     );
   }
   return (
-    <input
-      autoFocus
-      value={title}
-      disabled={pending}
-      placeholder={`New task in ${STATUS_LABELS[status]}…`}
-      onChange={(e) => setTitle(e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') submit();
-        if (e.key === 'Escape') {
-          setTitle('');
-          setEditing(false);
-        }
-      }}
-      onBlur={() => {
-        if (!title.trim()) setEditing(false);
-        else submit();
-      }}
-      className="rounded-md border border-accent bg-surface px-2 py-1.5 text-[13px] text-text outline-none placeholder:text-faint"
-    />
+    <div className="flex flex-col gap-1">
+      <input
+        autoFocus
+        value={title}
+        disabled={pending}
+        placeholder={`New task in ${STATUS_LABELS[status]}…`}
+        onChange={(e) => setTitle(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') submit();
+          if (e.key === 'Escape') {
+            setTitle('');
+            setEditing(false);
+          }
+        }}
+        onBlur={() => {
+          if (!title.trim()) setEditing(false);
+          else submit();
+        }}
+        className="rounded-md border border-accent bg-surface px-2 py-1.5 text-[13px] text-text outline-none placeholder:text-faint"
+      />
+      <span className="px-1 text-[11px] text-faint">Try “tomorrow 9am !high” — dates &amp; priority are parsed</span>
+    </div>
   );
 }
 
@@ -178,9 +182,17 @@ export function Board({
 
   // Create in the RESOLVED sprint (board.sprint covers the "active sprint" default),
   // then move non-"open" columns via a status PATCH (create has no status input).
-  const createInColumn = (title: string, status: ProjectTask['status']) => {
+  const createInColumn = (rawTitle: string, status: ProjectTask['status']) => {
+    // Reuse the quick-add parser for dates (chrono) + !priority only. #tag and
+    // ~list stay literal in project context (tags/lists are personal-scoped).
+    const { title, dueAt, priority } = parseProjectTaskInput(rawTitle);
     create.mutate(
-      { title, sprintId: board.sprint?.id ?? sprintId ?? null },
+      {
+        title: title || rawTitle,
+        dueAt: dueAt ?? undefined,
+        priority,
+        sprintId: board.sprint?.id ?? sprintId ?? null,
+      },
       {
         onSuccess: (task) => {
           if (status !== 'open') update.mutate({ taskId: task.id, patch: { status } });

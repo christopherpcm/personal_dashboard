@@ -8,6 +8,7 @@ import { CornerDownLeft, Plus } from 'lucide-react';
 import { useState } from 'react';
 
 import { ApiError } from '../../../lib/api/client';
+import { parseProjectTaskInput } from '../../../lib/quickadd/parse';
 import {
   useAssignProjectTask,
   useCreateProjectTask,
@@ -148,8 +149,11 @@ export function Backlog({
     const t = title.trim();
     if (!t || create.isPending) return;
     setError(null);
+    // Reuse the quick-add parser for dates (chrono) + !priority only. #tag and
+    // ~list stay literal in project context (tags/lists are personal-scoped).
+    const { title: parsedTitle, dueAt, priority } = parseProjectTaskInput(t);
     create.mutate(
-      { title: t },
+      { title: parsedTitle || t, dueAt: dueAt ?? undefined, priority },
       {
         onSuccess: () => setTitle(''),
         onError: (err) =>
@@ -163,25 +167,32 @@ export function Backlog({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {mayCreate && (
-        <div className="mb-2 flex items-center gap-2 rounded-md border border-border bg-canvas px-2.5">
-          <Plus size={15} className="text-muted" />
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') submit();
-            }}
-            placeholder="Add a task to the backlog"
-            className="h-10 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-faint"
-          />
+        <div className="mb-2">
+          <div className="flex items-center gap-2 rounded-md border border-border bg-canvas px-2.5">
+            <Plus size={15} className="text-muted" />
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') submit();
+              }}
+              placeholder="Add a task to the backlog"
+              className="h-10 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-faint"
+            />
+            {title.trim() && (
+              <button
+                onClick={submit}
+                aria-label="Add task"
+                className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-accent"
+              >
+                <CornerDownLeft size={13} />
+              </button>
+            )}
+          </div>
           {title.trim() && (
-            <button
-              onClick={submit}
-              aria-label="Add task"
-              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-accent"
-            >
-              <CornerDownLeft size={13} />
-            </button>
+            <span className="mt-1 block px-1 text-[11px] text-faint">
+              Try “tomorrow 9am !high” — dates &amp; priority are parsed
+            </span>
           )}
         </div>
       )}

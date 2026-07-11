@@ -157,6 +157,8 @@ export function createProjectTask(
     sprintId?: string | null;
     assigneeId?: string | null;
     estimatePoints?: number | null;
+    /** ISO datetime; server schema (createProjectTaskInput) accepts dueAt. */
+    dueAt?: string | null;
   },
 ): Promise<ProjectTask> {
   return apiFetch<{ task: ProjectTask }>(`/v1/projects/${projectId}/tasks`, {
