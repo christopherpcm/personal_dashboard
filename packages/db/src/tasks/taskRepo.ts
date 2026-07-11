@@ -247,11 +247,24 @@ export function taskRepo(db: Db, scope: TaskScope) {
         }
         // Non-recurring tasks must fall inside [from, to]; recurring tasks are
         // pulled by dueAt <= to and then expanded to their in-window occurrences.
+        // Wave 3: auto-scheduled tasks additionally surface by their start_at, so
+        // a placement lands on the calendar even when the task's own due date
+        // sits outside the visible window (or was preserved further out).
         cond = and(
           active(),
-          isNotNull(tasks.dueAt),
-          lte(tasks.dueAt, opts.to),
-          or(isNotNull(tasks.recurrenceRrule), gte(tasks.dueAt, opts.from)),
+          or(
+            and(
+              isNotNull(tasks.dueAt),
+              lte(tasks.dueAt, opts.to),
+              or(isNotNull(tasks.recurrenceRrule), gte(tasks.dueAt, opts.from)),
+            ),
+            and(
+              eq(tasks.autoScheduled, true),
+              isNotNull(tasks.startAt),
+              gte(tasks.startAt, opts.from),
+              lte(tasks.startAt, opts.to),
+            ),
+          ),
         ) as SQL;
         break;
       }

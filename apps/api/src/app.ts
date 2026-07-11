@@ -12,6 +12,7 @@ import { listRoutes } from './routes/lists';
 import { notifyRoutes } from './routes/notify';
 import { phase5Routes } from './routes/phase5';
 import { projectRoutes } from './routes/projects';
+import { scheduleRoutes } from './routes/schedule';
 import { statsRoutes } from './routes/stats';
 import { taskDomainRoutes } from './routes/taskDomain';
 import { workspaceAdminRoutes } from './routes/workspaceAdmin';
@@ -71,6 +72,7 @@ export function createApp(deps: AppDeps): Hono<import('./types').AppEnv> {
   v1.route('/', phase5Routes(deps));
   v1.route('/', taskDomainRoutes(deps));
   v1.route('/', dataFeatureRoutes(deps));
+  v1.route('/', scheduleRoutes(deps));
   v1.route('/', projectRoutes(deps));
   v1.route('/', statsRoutes(deps));
   v1.route('/', notifyRoutes(deps));

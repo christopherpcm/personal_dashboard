@@ -37,8 +37,8 @@ export const createTaskInput = z
     recurrenceRrule: rruleText.optional(),
     repeatFrom: repeatFromSchema.optional(),
     tagIds: z.array(z.uuid()).max(50).optional(),
-    /** Wave 3: expected duration in minutes for auto-scheduling (null = unsized). */
-    durationMinutes: z.number().int().min(0).max(100_000).optional(),
+    /** Wave 3: expected duration for auto-scheduling (minutes 1–1440). */
+    durationMinutes: z.number().int().min(1).max(1440).optional(),
     sortOrder: z.number().finite().optional(),
   })
   .refine((v) => !(v.listId && v.projectId), {
@@ -63,8 +63,8 @@ export const updateTaskInput = z
     listId: z.uuid().optional(),
     /** Replace the full tag set (owner-scoped tags only). */
     tagIds: z.array(z.uuid()).max(50).optional(),
-    /** Wave 3: expected duration in minutes; null clears it (unsized). */
-    durationMinutes: z.number().int().min(0).max(100_000).nullable().optional(),
+    /** Wave 3: expected duration for auto-scheduling (minutes 1–1440; null = unsized). */
+    durationMinutes: z.number().int().min(1).max(1440).nullable().optional(),
     sortOrder: z.number().finite().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, { message: 'Empty patch' });

@@ -14,6 +14,10 @@ export interface Task {
   /** ISO datetime; the start of a scheduled task (drives the timeline bars). */
   startAt?: string;
   isAllDay: boolean;
+  /** Wave 3: expected duration for auto-scheduling (minutes); undefined = unsized. */
+  durationMinutes?: number;
+  /** Wave 3: this placement was made by the auto-scheduler. */
+  autoScheduled?: boolean;
   /** exactly one of listId | projectId is set */
   listId?: string;
   projectId?: string;

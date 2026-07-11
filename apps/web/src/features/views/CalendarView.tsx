@@ -12,10 +12,11 @@ import listPlugin from '@fullcalendar/list';
 import interactionPlugin, { Draggable } from '@fullcalendar/interaction';
 import type { EventContentArg, EventDropArg, EventInput } from '@fullcalendar/core';
 import type { DropArg } from '@fullcalendar/interaction';
-import { ChevronDown, ChevronLeft, ChevronRight, GripVertical } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, GripVertical, Wand2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 
+import { AutoScheduleButton } from '../autoschedule/AutoScheduleButton';
 import { useTasks, useTasksInRange, useUpdateTask } from '../../data/hooks';
 import type { List, Task } from '../../data/types';
 import { useBusyOverlay } from '../calendarSync/useBusyOverlay';
@@ -39,34 +40,62 @@ const VIEW_LABEL: Record<CalView, string> = {
 };
 
 function eventsFromTasks(tasks: Task[], lists: List[]): EventInput[] {
-  return tasks
-    .filter((t) => t.dueAt)
-    .map((t) => {
-      const done = isDone(t);
-      return {
-        // Recurring tasks appear once per occurrence — key by task+occurrence.
-        id: t.occurrenceDate ? `${t.id}:${t.occurrenceDate}` : t.id,
-        title: t.title,
-        start: t.dueAt,
-        allDay: t.isAllDay,
-        // Single-occurrence rescheduling isn't a thing yet — only drag the
-        // task itself (non-recurring entries).
-        editable: !t.occurrenceDate && !done,
-        classNames: done ? ['ft-event-done'] : [],
-        extendedProps: { taskId: t.id, color: taskColor(t, lists), done, isAllDay: t.isAllDay },
-      } satisfies EventInput;
-    });
+  const events: EventInput[] = [];
+  for (const t of tasks) {
+    const done = isDone(t);
+    // Auto-scheduled placements render at their start_at (the packed block),
+    // ending at start + duration (falling back to the due date). Everything
+    // else renders at its due date as before.
+    const auto = Boolean(t.autoScheduled && t.startAt);
+    let start: string | undefined;
+    let end: string | undefined;
+    if (auto && t.startAt) {
+      start = t.startAt;
+      if (t.durationMinutes) {
+        end = new Date(new Date(t.startAt).getTime() + t.durationMinutes * 60_000).toISOString();
+      } else if (t.dueAt && new Date(t.dueAt).getTime() > new Date(t.startAt).getTime()) {
+        end = t.dueAt;
+      }
+    } else if (t.dueAt) {
+      start = t.dueAt;
+    }
+    if (!start) continue;
+
+    const classNames: string[] = [];
+    if (done) classNames.push('ft-event-done');
+    if (auto) classNames.push('ft-event-auto');
+
+    events.push({
+      // Recurring tasks appear once per occurrence — key by task+occurrence.
+      id: t.occurrenceDate ? `${t.id}:${t.occurrenceDate}` : t.id,
+      title: t.title,
+      start,
+      end,
+      allDay: auto ? false : t.isAllDay,
+      // Single-occurrence rescheduling isn't a thing yet — only drag the
+      // task itself (non-recurring entries).
+      editable: !t.occurrenceDate && !done,
+      classNames,
+      extendedProps: { taskId: t.id, color: taskColor(t, lists), done, isAllDay: t.isAllDay, auto },
+    } satisfies EventInput);
+  }
+  return events;
 }
 
 function renderEvent(arg: EventContentArg) {
   const timeLabel =
     !arg.event.allDay && arg.event.start ? format(arg.event.start, 'h:mm a') : '';
+  const auto = Boolean(arg.event.extendedProps.auto);
   return (
     <div className="flex min-w-0 items-center gap-1">
-      <span
-        className="h-[9px] w-[9px] shrink-0 rounded-full border"
-        style={{ borderColor: String(arg.event.extendedProps.color) }}
-      />
+      {auto ? (
+        <Wand2 size={10} className="shrink-0 text-accent" aria-label="Auto-scheduled" />
+      ) : (
+        <span
+          className="h-[9px] w-[9px] shrink-0 rounded-full border"
+          style={{ borderColor: String(arg.event.extendedProps.color) }}
+        />
+      )}
       <span className="min-w-0 flex-1 truncate">{arg.event.title}</span>
       {timeLabel && <span className="shrink-0 text-[10px] text-muted">{timeLabel}</span>}
     </div>
@@ -226,6 +255,7 @@ export function CalendarView({
             </button>
           )}
           <div className="ml-auto flex items-center gap-1">
+            <AutoScheduleButton />
             <button
               aria-label="Previous"
               onClick={() => calRef.current?.getApi().prev()}
