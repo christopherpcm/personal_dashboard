@@ -33,6 +33,8 @@ import {
 import { ApiError, parseBody } from '../errors';
 import type { AppDeps, AppEnv } from '../types';
 import type { Context } from 'hono';
+import { loadVisibleTask } from './projects/collab';
+import { requireCan, taskResource } from './projects/context';
 
 function repoFor(deps: Pick<AppDeps, 'db'>, c: Context<AppEnv>): TaskRepo {
   return taskRepo(deps.db, {
@@ -46,6 +48,28 @@ function repoFor(deps: Pick<AppDeps, 'db'>, c: Context<AppEnv>): TaskRepo {
 function assertCanManage(c: Context<AppEnv>): void {
   if (!can(c.get('role'), 'personal.manage', { isOwner: true })) {
     throw new ApiError(403, 'forbidden', 'Requires permission: personal.manage');
+  }
+}
+
+/**
+ * Authorize a subtask/checklist write on task :id by the SAME rule that gates
+ * the task itself (plan.md §4/§5):
+ *   - personal-list task  -> the list owner only (loadVisibleTask 404s others);
+ *   - project task        -> `task.editInProject` (assignee | creator | lead |
+ *                            global_admin); a non-member 404s, a member who is
+ *                            none of those 403s.
+ * Returns the loaded task so callers avoid a second lookup.
+ */
+async function assertCanEditTaskChildren(
+  deps: Pick<AppDeps, 'db'>,
+  c: Context<AppEnv>,
+  taskId: string,
+): Promise<void> {
+  const { task, projectCtx } = await loadVisibleTask(deps, c, taskId);
+  if (projectCtx) {
+    requireCan(c, 'task.editInProject', taskResource(projectCtx, task, c.get('user').id));
+  } else {
+    assertCanManage(c);
   }
 }
 
@@ -232,7 +256,7 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
   // Subtasks ----------------------------------------------------------------
 
   app.post('/tasks/:id/subtasks', async (c) => {
-    assertCanManage(c);
+    await assertCanEditTaskChildren(deps, c, c.req.param('id'));
     const input = await parseBody(c, createSubtaskInput);
     const repo = repoFor(deps, c);
     const subtask = await repo.createSubtask(c.req.param('id'), input);
@@ -241,7 +265,7 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.patch('/tasks/:id/subtasks/:subtaskId', async (c) => {
-    assertCanManage(c);
+    await assertCanEditTaskChildren(deps, c, c.req.param('id'));
     const patch = await parseBody(c, updateSubtaskInput);
     const repo = repoFor(deps, c);
     const subtask = await repo.updateSubtask(c.req.param('id'), c.req.param('subtaskId'), patch);
@@ -250,7 +274,7 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.delete('/tasks/:id/subtasks/:subtaskId', async (c) => {
-    assertCanManage(c);
+    await assertCanEditTaskChildren(deps, c, c.req.param('id'));
     const repo = repoFor(deps, c);
     await repo.deleteSubtask(c.req.param('id'), c.req.param('subtaskId'));
     await publishTask(c, 'updated', c.req.param('id'));
@@ -260,7 +284,7 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
   // Checklist items ----------------------------------------------------------
 
   app.post('/tasks/:id/checklist', async (c) => {
-    assertCanManage(c);
+    await assertCanEditTaskChildren(deps, c, c.req.param('id'));
     const input = await parseBody(c, createChecklistItemInput);
     const repo = repoFor(deps, c);
     const item = await repo.createChecklistItem(c.req.param('id'), input.text);
@@ -269,7 +293,7 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.patch('/tasks/:id/checklist/:itemId', async (c) => {
-    assertCanManage(c);
+    await assertCanEditTaskChildren(deps, c, c.req.param('id'));
     const patch = await parseBody(c, updateChecklistItemInput);
     const repo = repoFor(deps, c);
     const item = await repo.updateChecklistItem(c.req.param('id'), c.req.param('itemId'), patch);
@@ -278,7 +302,7 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.delete('/tasks/:id/checklist/:itemId', async (c) => {
-    assertCanManage(c);
+    await assertCanEditTaskChildren(deps, c, c.req.param('id'));
     const repo = repoFor(deps, c);
     await repo.deleteChecklistItem(c.req.param('id'), c.req.param('itemId'));
     await publishTask(c, 'updated', c.req.param('id'));

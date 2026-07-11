@@ -41,6 +41,19 @@ export function projectCrudRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json({ projects });
   });
 
+  // GET /v1/projects/overview — overview cards for the /projects page: per
+  // project its members, active sprint, and active-sprint done/total counts.
+  // Same visibility as GET /v1/projects. MUST be registered before
+  // `/projects/:id` so "overview" is not parsed as a project id.
+  app.get('/projects/overview', async (c) => {
+    const scope = pscope(deps, c);
+    const projects = await scope.projects.overview(
+      c.get('user').id,
+      c.get('role') === 'global_admin',
+    );
+    return c.json({ projects });
+  });
+
   // POST /v1/projects — project_admin | global_admin
   app.post('/projects', requirePermission('project.create'), async (c) => {
     const scope = pscope(deps, c);

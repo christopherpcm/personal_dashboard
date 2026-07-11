@@ -11,6 +11,7 @@ import type { TaskStatus } from '@flowtick/shared';
 import type { Db } from './client';
 import {
   activityLog,
+  checklistItems,
   comments,
   lists,
   memberships,
@@ -18,6 +19,7 @@ import {
   projectMembers,
   projects,
   sprints,
+  subtasks,
   taskDependencies,
   tasks,
   users,
@@ -152,6 +154,126 @@ export function projectsScope(db: Db, workspaceId: string) {
           .where(and(eq(projects.id, id), notDeletedProject))
           .returning();
         return rows[0] ?? null;
+      },
+      /**
+       * Overview cards for the /projects page: every project the caller can see
+       * (all for global_admin; else the ones they're a member of), each with its
+       * members, active sprint, and active-sprint done/total task counts. A small
+       * fixed number of set-based queries — never one per project.
+       */
+      async overview(userId: string, isGlobalAdmin: boolean) {
+        const projectRows = isGlobalAdmin
+          ? await db.select().from(projects).where(notDeletedProject).orderBy(asc(projects.createdAt))
+          : await db
+              .select({ project: projects })
+              .from(projects)
+              .innerJoin(
+                projectMembers,
+                and(eq(projectMembers.projectId, projects.id), eq(projectMembers.userId, userId)),
+              )
+              .where(notDeletedProject)
+              .orderBy(asc(projects.createdAt))
+              .then((rows) => rows.map((r) => r.project));
+
+        if (projectRows.length === 0) return [];
+        const projectIds = projectRows.map((p) => p.id);
+
+        const [memberRows, activeSprints] = await Promise.all([
+          db
+            .select({
+              projectId: projectMembers.projectId,
+              userId: projectMembers.userId,
+              email: users.email,
+              displayName: users.displayName,
+            })
+            .from(projectMembers)
+            .innerJoin(users, eq(projectMembers.userId, users.id))
+            .where(
+              and(
+                eq(projectMembers.workspaceId, workspaceId),
+                inArray(projectMembers.projectId, projectIds),
+              ),
+            )
+            .orderBy(asc(users.email)),
+          db
+            .select()
+            .from(sprints)
+            .where(
+              and(
+                eq(sprints.workspaceId, workspaceId),
+                inArray(sprints.projectId, projectIds),
+                eq(sprints.status, 'active'),
+              ),
+            ),
+        ]);
+
+        const sprintByProject = new Map(activeSprints.map((s) => [s.projectId, s]));
+        const activeSprintIds = activeSprints.map((s) => s.id);
+
+        const countsBySprint = new Map<string, { done: number; total: number }>();
+        if (activeSprintIds.length > 0) {
+          const countRows = await db
+            .select({
+              sprintId: tasks.sprintId,
+              status: tasks.status,
+              count: sql<number>`count(*)::int`,
+            })
+            .from(tasks)
+            .where(
+              and(
+                eq(tasks.workspaceId, workspaceId),
+                inArray(tasks.sprintId, activeSprintIds),
+                isNull(tasks.deletedAt),
+              ),
+            )
+            .groupBy(tasks.sprintId, tasks.status);
+          for (const row of countRows) {
+            if (!row.sprintId) continue;
+            const entry = countsBySprint.get(row.sprintId) ?? { done: 0, total: 0 };
+            entry.total += row.count;
+            if (row.status === 'done') entry.done += row.count;
+            countsBySprint.set(row.sprintId, entry);
+          }
+        }
+
+        const membersByProject = new Map<
+          string,
+          Array<{ userId: string; email: string; displayName: string | null }>
+        >();
+        for (const m of memberRows) {
+          const arr = membersByProject.get(m.projectId) ?? [];
+          arr.push({ userId: m.userId, email: m.email, displayName: m.displayName });
+          membersByProject.set(m.projectId, arr);
+        }
+
+        return projectRows.map((p) => {
+          const sprint = sprintByProject.get(p.id) ?? null;
+          const counts = sprint
+            ? (countsBySprint.get(sprint.id) ?? { done: 0, total: 0 })
+            : { done: 0, total: 0 };
+          return {
+            id: p.id,
+            name: p.name,
+            key: p.key,
+            color: p.color,
+            leadUserId: p.leadUserId,
+            status: p.status,
+            members: (membersByProject.get(p.id) ?? []).map((m) => ({
+              ...m,
+              isLead: m.userId === p.leadUserId,
+            })),
+            activeSprint: sprint
+              ? {
+                  id: sprint.id,
+                  name: sprint.name,
+                  startDate: sprint.startDate,
+                  endDate: sprint.endDate,
+                }
+              : null,
+            doneCount: counts.done,
+            totalCount: counts.total,
+          };
+        });
       },
     },
 
@@ -478,6 +600,22 @@ export function projectsScope(db: Db, workspaceId: string) {
           .limit(1);
         return rows[0] ?? null;
       },
+      /** Subtasks of a project task (workspace-scoped), sorted for the detail panel. */
+      async subtasksForTask(taskId: string) {
+        return db
+          .select()
+          .from(subtasks)
+          .where(and(eq(subtasks.taskId, taskId), eq(subtasks.workspaceId, workspaceId)))
+          .orderBy(asc(subtasks.sortOrder));
+      },
+      /** Checklist items of a project task (workspace-scoped), sorted for the detail panel. */
+      async checklistForTask(taskId: string) {
+        return db
+          .select()
+          .from(checklistItems)
+          .where(and(eq(checklistItems.taskId, taskId), eq(checklistItems.workspaceId, workspaceId)))
+          .orderBy(asc(checklistItems.sortOrder));
+      },
       /** Any (non-deleted) task in the workspace + its list owner if personal. */
       async anyByIdWithListOwner(taskId: string) {
         const rows = await db
@@ -533,6 +671,7 @@ export function projectsScope(db: Db, workspaceId: string) {
             | 'priority'
             | 'status'
             | 'estimatePoints'
+            | 'durationMinutes'
             | 'dueAt'
             | 'startAt'
             | 'sortOrder'

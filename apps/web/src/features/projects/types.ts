@@ -53,6 +53,25 @@ export interface ApiSprint {
   status: SprintStatus;
 }
 
+/** A flat subtask row as returned for a project task's detail. */
+export interface ProjectSubtask {
+  id: string;
+  taskId: string;
+  title: string;
+  isDone: boolean;
+  sortOrder: number;
+  parentSubtaskId: string | null;
+}
+
+/** A checklist item row as returned for a project task's detail. */
+export interface ProjectChecklistItem {
+  id: string;
+  taskId: string;
+  text: string;
+  isDone: boolean;
+  sortOrder: number;
+}
+
 export interface ProjectTask {
   id: string;
   workspaceId: string;
@@ -66,9 +85,33 @@ export interface ProjectTask {
   startAt: string | null;
   assigneeId: string | null;
   estimatePoints: number | null;
+  /** Estimated duration in minutes (null = unsized). */
+  durationMinutes: number | null;
   sortOrder: number;
   createdBy: string;
   completedAt: string | null;
+  /** Only present on the single-task detail response (GET .../tasks/:taskId). */
+  subtasks?: ProjectSubtask[];
+  checklist?: ProjectChecklistItem[];
+}
+
+/** One card on the /projects overview page (GET /v1/projects/overview). */
+export interface ProjectOverviewCard {
+  id: string;
+  name: string;
+  key: string;
+  color: string | null;
+  leadUserId: string | null;
+  status: 'active' | 'archived';
+  members: ProjectMember[];
+  activeSprint: {
+    id: string;
+    name: string;
+    startDate: string | null;
+    endDate: string | null;
+  } | null;
+  doneCount: number;
+  totalCount: number;
 }
 
 export interface BoardData {

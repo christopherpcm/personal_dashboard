@@ -17,6 +17,7 @@ import type { ApiProject, BoardData, ProjectTask } from './types';
 export const projectKeys = {
   me: ['projects-me'] as const,
   list: ['projects'] as const,
+  overview: ['projects-overview'] as const,
   detail: (id: string) => ['project', id] as const,
   sprints: (id: string) => ['project', id, 'sprints'] as const,
   board: (id: string, sprintId?: string) => ['project', id, 'board', sprintId ?? 'active'] as const,
@@ -39,6 +40,8 @@ function invalidateProjectData(qc: QueryClient, projectId: string): void {
   void qc.invalidateQueries({ queryKey: projectKeys.activity(projectId) });
   void qc.invalidateQueries({ queryKey: ['project', projectId, 'task'] });
   void qc.invalidateQueries({ queryKey: ['project', projectId, 'timeline'] });
+  // The /projects overview shows active-sprint done/total counts.
+  void qc.invalidateQueries({ queryKey: projectKeys.overview });
 }
 
 // ---------------------------------------------------------------------------
@@ -63,6 +66,15 @@ export function useProjectList() {
   return useQuery({
     queryKey: projectKeys.list,
     queryFn: pApi.listProjects,
+    enabled: workspaceReady,
+  });
+}
+
+export function useProjectsOverview() {
+  const workspaceReady = useWorkspaceStore((s) => s.activeWorkspaceId !== null);
+  return useQuery({
+    queryKey: projectKeys.overview,
+    queryFn: pApi.getProjectsOverview,
     enabled: workspaceReady,
   });
 }
@@ -133,6 +145,7 @@ export function useCreateProject() {
     mutationFn: pApi.createProject,
     onSuccess: (project: ApiProject) => {
       void qc.invalidateQueries({ queryKey: projectKeys.list });
+      void qc.invalidateQueries({ queryKey: projectKeys.overview });
       qc.setQueryData(projectKeys.list, (old: ApiProject[] | undefined) =>
         old ? [...old, project] : [project],
       );
@@ -281,11 +294,68 @@ export function useCreateComment(taskId: string) {
   });
 }
 
+/**
+ * Subtask CRUD for a project task's detail panel. Invalidates the single-task
+ * query (which carries the subtasks/checklist arrays) so the panel refreshes.
+ */
+export function useProjectSubtaskMutations(projectId: string, taskId: string) {
+  const qc = useQueryClient();
+  const invalidate = () =>
+    void qc.invalidateQueries({ queryKey: projectKeys.task(projectId, taskId) });
+  const create = useMutation({
+    mutationFn: (input: { title: string; parentSubtaskId?: string }) =>
+      pApi.createSubtask(taskId, input),
+    onSuccess: invalidate,
+  });
+  const update = useMutation({
+    mutationFn: ({
+      subtaskId,
+      patch,
+    }: {
+      subtaskId: string;
+      patch: Parameters<typeof pApi.updateSubtask>[2];
+    }) => pApi.updateSubtask(taskId, subtaskId, patch),
+    onSuccess: invalidate,
+  });
+  const remove = useMutation({
+    mutationFn: (subtaskId: string) => pApi.deleteSubtask(taskId, subtaskId),
+    onSuccess: invalidate,
+  });
+  return { create, update, remove };
+}
+
+/** Checklist CRUD for a project task's detail panel (mirrors subtasks). */
+export function useProjectChecklistMutations(projectId: string, taskId: string) {
+  const qc = useQueryClient();
+  const invalidate = () =>
+    void qc.invalidateQueries({ queryKey: projectKeys.task(projectId, taskId) });
+  const create = useMutation({
+    mutationFn: (text: string) => pApi.createChecklistItem(taskId, text),
+    onSuccess: invalidate,
+  });
+  const update = useMutation({
+    mutationFn: ({
+      itemId,
+      patch,
+    }: {
+      itemId: string;
+      patch: Parameters<typeof pApi.updateChecklistItem>[2];
+    }) => pApi.updateChecklistItem(taskId, itemId, patch),
+    onSuccess: invalidate,
+  });
+  const remove = useMutation({
+    mutationFn: (itemId: string) => pApi.deleteChecklistItem(taskId, itemId),
+    onSuccess: invalidate,
+  });
+  return { create, update, remove };
+}
+
 export function useProjectMembersMutations(projectId: string) {
   const qc = useQueryClient();
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: projectKeys.detail(projectId) });
     void qc.invalidateQueries({ queryKey: projectKeys.candidates(projectId) });
+    void qc.invalidateQueries({ queryKey: projectKeys.overview });
     invalidateProjectData(qc, projectId);
   };
   const add = useMutation({
@@ -331,6 +401,7 @@ export function useProjectEvents(projectId: string): void {
       subs.push(
         conn.subscribe(type, () => {
           void qc.invalidateQueries({ queryKey: projectKeys.list });
+          void qc.invalidateQueries({ queryKey: projectKeys.overview });
           void qc.invalidateQueries({ queryKey: projectKeys.detail(projectId) });
         }),
       );

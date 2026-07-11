@@ -9,7 +9,10 @@ import type {
   ApiSprint,
   BoardData,
   MemberCandidate,
+  ProjectChecklistItem,
   ProjectMember,
+  ProjectOverviewCard,
+  ProjectSubtask,
   ProjectTask,
   ProjectTaskPriority,
   ProjectTaskStatus,
@@ -177,6 +180,7 @@ export function updateProjectTask(
     priority?: ProjectTaskPriority;
     status?: ProjectTaskStatus;
     estimatePoints?: number | null;
+    durationMinutes?: number | null;
     dueAt?: string | null;
     startAt?: string | null;
     sortOrder?: number;
@@ -221,6 +225,68 @@ export function getWorkload(
 export function getTimeline(projectId: string, sprintId?: string): Promise<TimelineData> {
   const qs = sprintId ? `?sprint=${sprintId}` : '';
   return apiFetch(`/v1/projects/${projectId}/timeline${qs}`);
+}
+
+// ---------------------------------------------------------------------------
+// Projects overview (the /projects page cards)
+// ---------------------------------------------------------------------------
+
+export function getProjectsOverview(): Promise<ProjectOverviewCard[]> {
+  return apiFetch<{ projects: ProjectOverviewCard[] }>('/v1/projects/overview').then(
+    (r) => r.projects,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Subtasks & checklist (shared /v1/tasks child endpoints; the backend gates
+// them by task visibility + `task.editInProject` for project tasks)
+// ---------------------------------------------------------------------------
+
+export function createSubtask(
+  taskId: string,
+  input: { title: string; parentSubtaskId?: string },
+): Promise<ProjectSubtask> {
+  return apiFetch<{ subtask: ProjectSubtask }>(`/v1/tasks/${taskId}/subtasks`, {
+    method: 'POST',
+    body: input,
+  }).then((r) => r.subtask);
+}
+
+export function updateSubtask(
+  taskId: string,
+  subtaskId: string,
+  patch: { title?: string; isDone?: boolean; parentSubtaskId?: string | null; sortOrder?: number },
+): Promise<ProjectSubtask> {
+  return apiFetch<{ subtask: ProjectSubtask }>(`/v1/tasks/${taskId}/subtasks/${subtaskId}`, {
+    method: 'PATCH',
+    body: patch,
+  }).then((r) => r.subtask);
+}
+
+export function deleteSubtask(taskId: string, subtaskId: string): Promise<void> {
+  return apiFetch(`/v1/tasks/${taskId}/subtasks/${subtaskId}`, { method: 'DELETE' });
+}
+
+export function createChecklistItem(taskId: string, text: string): Promise<ProjectChecklistItem> {
+  return apiFetch<{ item: ProjectChecklistItem }>(`/v1/tasks/${taskId}/checklist`, {
+    method: 'POST',
+    body: { text },
+  }).then((r) => r.item);
+}
+
+export function updateChecklistItem(
+  taskId: string,
+  itemId: string,
+  patch: { text?: string; isDone?: boolean; sortOrder?: number },
+): Promise<ProjectChecklistItem> {
+  return apiFetch<{ item: ProjectChecklistItem }>(`/v1/tasks/${taskId}/checklist/${itemId}`, {
+    method: 'PATCH',
+    body: patch,
+  }).then((r) => r.item);
+}
+
+export function deleteChecklistItem(taskId: string, itemId: string): Promise<void> {
+  return apiFetch(`/v1/tasks/${taskId}/checklist/${itemId}`, { method: 'DELETE' });
 }
 
 // ---------------------------------------------------------------------------

@@ -139,6 +139,8 @@ export const updateProjectTaskInput = z.object({
   priority: taskPrioritySchema.optional(),
   status: taskStatusSchema.optional(),
   estimatePoints: z.number().min(0).max(1000).nullable().optional(),
+  /** Estimated duration in minutes (null = unsized). Additive parity with personal tasks. */
+  durationMinutes: z.number().int().min(0).max(100000).nullable().optional(),
   dueAt: isoDateTimeSchema.nullable().optional(),
   startAt: isoDateTimeSchema.nullable().optional(),
   sortOrder: z.number().finite().optional(),

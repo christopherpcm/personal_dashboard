@@ -10,6 +10,7 @@ import { FocusPage } from './features/focus/FocusPage';
 import { HabitsPage } from './features/habits/HabitsPage';
 import { MyWorkPage } from './features/mywork/MyWorkPage';
 import { ProjectPage } from './features/projects/components/ProjectPage';
+import { ProjectsOverviewPage } from './features/projects/components/ProjectsOverviewPage';
 import { SettingsPage } from './features/settings/SettingsPage';
 import { StatsPage } from './features/stats/StatsPage';
 import { TaskLinkRedirect } from './features/tasklinks/TaskLinkRedirect';
@@ -44,6 +45,7 @@ export function App() {
           <Route path="/tag/:tagId" element={<AppShell viewKind="tag" />} />
           <Route path="/filter/:filterId" element={<AppShell viewKind="filter" />} />
           <Route path="/calendar" element={<CalendarPage />} />
+          <Route path="/projects" element={<ProjectsOverviewPage />} />
           <Route path="/project/:projectId" element={<ProjectPage />} />
           <Route path="/completed" element={<AppShell viewKind="completed" />} />
           <Route path="/trash" element={<AppShell viewKind="trash" />} />

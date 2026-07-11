@@ -242,13 +242,19 @@ export function boardRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json({ task }, 201);
   });
 
-  // GET /v1/projects/:id/tasks/:taskId — single task (panel refresh)
+  // GET /v1/projects/:id/tasks/:taskId — single task (panel refresh). Includes
+  // subtasks + checklist so the board detail panel reaches parity with the
+  // personal DetailPanel (the board/backlog list endpoints stay lean).
   app.get('/projects/:id/tasks/:taskId', async (c) => {
     const ctx = await loadProject(deps, c, c.req.param('id'));
     const taskId = assertUuid(c.req.param('taskId'), 'Task');
     const task = await ctx.scope.tasks.byId(ctx.project.id, taskId);
     if (!task) throw new ApiError(404, 'not_found', 'Task not found');
-    return c.json({ task });
+    const [subtasks, checklist] = await Promise.all([
+      ctx.scope.tasks.subtasksForTask(taskId),
+      ctx.scope.tasks.checklistForTask(taskId),
+    ]);
+    return c.json({ task: { ...task, subtasks, checklist } });
   });
 
   // PATCH /v1/projects/:id/tasks/:taskId — field edits
@@ -266,6 +272,7 @@ export function boardRoutes(deps: AppDeps): Hono<AppEnv> {
       ...(input.descriptionMd !== undefined ? { descriptionMd: input.descriptionMd } : {}),
       ...(input.priority !== undefined ? { priority: input.priority } : {}),
       ...(input.estimatePoints !== undefined ? { estimatePoints: input.estimatePoints } : {}),
+      ...(input.durationMinutes !== undefined ? { durationMinutes: input.durationMinutes } : {}),
       ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
       ...(input.dueAt !== undefined
         ? { dueAt: input.dueAt === null ? null : new Date(input.dueAt) }

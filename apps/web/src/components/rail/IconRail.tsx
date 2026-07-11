@@ -1,4 +1,4 @@
-import { CalendarDays, Check, Medal, Timer } from 'lucide-react';
+import { CalendarDays, Check, FolderKanban, Medal, Timer } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
@@ -19,6 +19,7 @@ interface RailItem {
 
 const TOP_ITEMS: RailItem[] = [
   { id: 'tasks', icon: Check, label: 'Tasks', to: '/today' },
+  { id: 'projects', icon: FolderKanban, label: 'Projects', to: '/projects' },
   { id: 'calendar', icon: CalendarDays, label: 'Calendar', to: '/calendar' },
   { id: 'pomodoro', icon: Timer, label: 'Pomodoro', to: '/focus' },
   { id: 'habit-tracker', icon: Medal, label: 'Habit Tracker', to: '/habits' },
@@ -49,13 +50,15 @@ export function IconRail() {
   const { pathname } = useLocation();
 
   const activeId =
-    pathname === '/calendar'
-      ? 'calendar'
-      : pathname === '/focus'
-        ? 'pomodoro'
-        : pathname === '/habits'
-          ? 'habit-tracker'
-          : 'tasks'; // all task/list/project views live under the Tasks icon
+    pathname === '/projects' || pathname.startsWith('/project/')
+      ? 'projects'
+      : pathname === '/calendar'
+        ? 'calendar'
+        : pathname === '/focus'
+          ? 'pomodoro'
+          : pathname === '/habits'
+            ? 'habit-tracker'
+            : 'tasks'; // task/list/tag/filter views live under the Tasks icon
 
   return (
     <nav className="flex h-full w-14 shrink-0 flex-col items-center bg-rail py-3">
