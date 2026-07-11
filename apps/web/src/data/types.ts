@@ -24,8 +24,6 @@ export interface Task {
   /** RRULE text when the task recurs. */
   recurrenceRrule?: string;
   repeatFrom?: 'due' | 'completion';
-  /** Wave 3: estimated/expected duration in minutes (undefined = unsized). */
-  durationMinutes?: number;
   /** Set on entries expanded from a recurring rule ("YYYY-MM-DD"). */
   occurrenceDate?: string;
   tagIds: string[];

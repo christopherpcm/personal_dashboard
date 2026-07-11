@@ -63,7 +63,6 @@ interface WireTask {
   projectId: string | null;
   recurrenceRrule: string | null;
   repeatFrom: 'due' | 'completion';
-  durationMinutes: number | null;
   occurrenceDate?: string;
   tagIds?: string[];
   subtasks?: WireSubtask[];
@@ -135,7 +134,6 @@ function mapTask(w: WireTask): Task {
     projectId: opt(w.projectId),
     recurrenceRrule: opt(w.recurrenceRrule),
     repeatFrom: w.repeatFrom,
-    durationMinutes: opt(w.durationMinutes),
     occurrenceDate: w.occurrenceDate,
     tagIds: w.tagIds ?? [],
     subtasks: (w.subtasks ?? []).map(mapSubtask),
