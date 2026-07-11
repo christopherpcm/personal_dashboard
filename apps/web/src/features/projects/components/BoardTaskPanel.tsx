@@ -12,6 +12,7 @@ import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { ApiError } from '../../../lib/api/client';
+import { CopyLinkButton } from '../../tasklinks/CopyLinkButton';
 import {
   useAssignProjectTask,
   useComments,
@@ -111,9 +112,12 @@ export function BoardTaskPanel({
     <aside className="flex h-full w-[380px] shrink-0 animate-[slidein_.15s_ease-out] flex-col border-l border-border bg-surface">
       <div className="flex h-12 shrink-0 items-center justify-between border-b border-border px-5">
         <span className="text-xs text-muted">Task</span>
-        <button aria-label="Close panel" onClick={onClose} className="text-muted hover:text-text">
-          <X size={16} />
-        </button>
+        <div className="flex items-center gap-3 text-muted">
+          <CopyLinkButton taskId={taskId} className="text-muted hover:text-text" />
+          <button aria-label="Close panel" onClick={onClose} className="hover:text-text">
+            <X size={16} />
+          </button>
+        </div>
       </div>
 
       {isLoading || !task ? (

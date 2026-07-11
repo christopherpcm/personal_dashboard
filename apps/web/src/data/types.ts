@@ -20,6 +20,8 @@ export interface Task {
   /** RRULE text when the task recurs. */
   recurrenceRrule?: string;
   repeatFrom?: 'due' | 'completion';
+  /** Wave 3: estimated/expected duration in minutes (undefined = unsized). */
+  durationMinutes?: number;
   /** Set on entries expanded from a recurring rule ("YYYY-MM-DD"). */
   occurrenceDate?: string;
   tagIds: string[];
@@ -113,6 +115,8 @@ export interface SidebarCounts {
   today: number;
   next7: number;
   inbox: number;
+  /** Wave 3: My Work total (assigned to me + my dated personal tasks). */
+  mywork: number;
   perList: Record<string, number>;
   perProject: Record<string, number>;
   perTag: Record<string, number>;

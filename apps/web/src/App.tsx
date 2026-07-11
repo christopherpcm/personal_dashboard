@@ -8,9 +8,11 @@ import { AppShell } from './components/layout/AppShell';
 import { CalendarPage } from './features/calendar/CalendarPage';
 import { FocusPage } from './features/focus/FocusPage';
 import { HabitsPage } from './features/habits/HabitsPage';
+import { MyWorkPage } from './features/mywork/MyWorkPage';
 import { ProjectPage } from './features/projects/components/ProjectPage';
 import { SettingsPage } from './features/settings/SettingsPage';
 import { StatsPage } from './features/stats/StatsPage';
+import { TaskLinkRedirect } from './features/tasklinks/TaskLinkRedirect';
 
 export function App() {
   const { status, needsWorkspace } = useAuth();
@@ -36,6 +38,8 @@ export function App() {
           <Route path="/today" element={<AppShell viewKind="today" />} />
           <Route path="/next7" element={<AppShell viewKind="next7" />} />
           <Route path="/inbox" element={<AppShell viewKind="inbox" />} />
+          <Route path="/mywork" element={<MyWorkPage />} />
+          <Route path="/task/:id" element={<TaskLinkRedirect />} />
           <Route path="/list/:listId" element={<AppShell viewKind="list" />} />
           <Route path="/tag/:tagId" element={<AppShell viewKind="tag" />} />
           <Route path="/filter/:filterId" element={<AppShell viewKind="filter" />} />

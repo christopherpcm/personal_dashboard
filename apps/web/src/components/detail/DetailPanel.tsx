@@ -3,6 +3,7 @@ import {
   Calendar as CalendarIcon,
   Check,
   CheckSquare,
+  Clock,
   CornerDownRight,
   Flag,
   ListTree,
@@ -35,6 +36,9 @@ import {
 } from '../../data/hooks';
 import type { Priority, Subtask, Task } from '../../data/types';
 import { ReminderRows } from '../../features/notifications/ReminderRows';
+import { CopyLinkButton } from '../../features/tasklinks/CopyLinkButton';
+import { SaveTemplateButton } from '../../features/templates/SaveTemplateButton';
+import { formatFocusDuration, useTimeSpent } from '../../features/timespent/useTimeSpent';
 import { DatePickerPopover } from '../../features/views/DatePickerPopover';
 import { useUiStore } from '../../store/uiStore';
 import { Watermark } from '../main/Watermark';
@@ -103,6 +107,66 @@ function InlineAdd({
         placeholder={placeholder}
         className="h-7 min-w-0 flex-1 bg-transparent text-sm text-text placeholder:text-faint focus:outline-none"
       />
+    </div>
+  );
+}
+
+const DURATION_CHIPS = [15, 30, 60, 120];
+
+/** Estimated-duration control: quick chips + a free-entry minutes input. */
+function DurationEditor({
+  value,
+  disabled,
+  onChange,
+}: {
+  value?: number;
+  disabled: boolean;
+  onChange: (minutes: number | null) => void;
+}) {
+  const [draft, setDraft] = useState(value != null ? String(value) : '');
+  useEffect(() => setDraft(value != null ? String(value) : ''), [value]);
+  const commit = () => {
+    const trimmed = draft.trim();
+    if (trimmed === '') {
+      if (value != null) onChange(null);
+      return;
+    }
+    const n = Number(trimmed);
+    if (Number.isFinite(n) && n >= 0 && Math.round(n) !== value) onChange(Math.round(n));
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {DURATION_CHIPS.map((m) => (
+        <button
+          key={m}
+          disabled={disabled}
+          onClick={() => onChange(m)}
+          className={`rounded px-2 py-1 text-xs ${
+            value === m ? 'bg-selected text-text' : 'text-muted hover:bg-surface-hover'
+          }`}
+        >
+          {m < 60 ? `${m}m` : `${m / 60}h`}
+        </button>
+      ))}
+      <input
+        type="number"
+        min={0}
+        value={draft}
+        disabled={disabled}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+        }}
+        placeholder="min"
+        aria-label="Estimated duration in minutes"
+        className="h-7 w-16 rounded bg-canvas px-2 text-xs text-text placeholder:text-faint focus:outline-none"
+      />
+      {value != null && !disabled && (
+        <button onClick={() => onChange(null)} className="text-xs text-faint hover:text-overdue">
+          Clear
+        </button>
+      )}
     </div>
   );
 }
@@ -202,6 +266,7 @@ export function DetailPanel() {
   const { data: task } = useTask(selectedTaskId);
   const { data: lists } = useLists();
   const { data: allTags } = useTags();
+  const { data: timeSpent } = useTimeSpent(selectedTaskId);
 
   const toggle = useToggleComplete();
   const update = useUpdateTask();
@@ -364,6 +429,7 @@ export function DetailPanel() {
         </span>
 
         <div className="ml-auto flex items-center gap-3 text-muted">
+          <CopyLinkButton taskId={task.id} className="text-muted hover:text-text" />
           <button
             aria-label="Close panel"
             className="hover:text-text"
@@ -434,6 +500,22 @@ export function DetailPanel() {
               </button>
             ))}
           </div>
+        </Section>
+
+        {/* time spent (hidden when zero) + estimated duration */}
+        <Section icon={<Clock size={13} />} label="Time">
+          {timeSpent && timeSpent.totalSec > 0 && (
+            <p className="mb-2 text-xs text-muted">
+              {formatFocusDuration(timeSpent.totalSec)} focused across {timeSpent.sessions} session
+              {timeSpent.sessions === 1 ? '' : 's'}
+            </p>
+          )}
+          <div className="mb-1.5 text-[11px] font-medium text-faint">Estimated duration</div>
+          <DurationEditor
+            value={task.durationMinutes}
+            disabled={trashed}
+            onChange={(m) => patch({ durationMinutes: m })}
+          />
         </Section>
 
         {/* subtasks (nested to 5 levels) */}
@@ -574,6 +656,7 @@ export function DetailPanel() {
                 <RotateCcw size={13} /> Restore
               </button>
             )}
+            {!trashed && <SaveTemplateButton task={task} tags={allTags ?? []} />}
           </div>
         </Section>
       </div>

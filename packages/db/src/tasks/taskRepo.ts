@@ -66,6 +66,8 @@ export interface SidebarCountsResult {
   today: number;
   next7: number;
   inbox: number;
+  /** Wave 3: open tasks assigned to me + my dated personal tasks (My Work view). */
+  mywork: number;
   perList: Record<string, number>;
   perProject: Record<string, number>;
   perTag: Record<string, number>;
@@ -287,6 +289,23 @@ export function taskRepo(db: Db, scope: TaskScope) {
       case 'assigneeMe':
         cond = and(active(), eq(tasks.assigneeId, scope.userId)) as SQL;
         break;
+      case 'mywork':
+        // Asana-style "My Work" (plan.md §4/§5 visibility): open tasks
+        // assigned to me across every project I can see, PLUS my own personal
+        // tasks that carry a due date. The visibility guard in open() already
+        // limits project rows to projects I'm a member of and personal rows to
+        // lists I own. Occurrence expansion is intentionally skipped here — the
+        // frontend buckets by dueAt, so recurring tasks show their current
+        // occurrence once (documented deviation from the next7 expansion).
+        cond = and(
+          open(),
+          or(
+            and(isNotNull(tasks.projectId), eq(tasks.assigneeId, scope.userId)),
+            and(isNotNull(tasks.listId), isNotNull(tasks.dueAt)),
+          ),
+        ) as SQL;
+        order = [asc(tasks.dueAt), asc(tasks.sortOrder)] as unknown as SQL[];
+        break;
       case 'completed':
         cond = and(active(), eq(tasks.status, 'done')) as SQL;
         order = [desc(tasks.completedAt)] as unknown as SQL[];
@@ -503,6 +522,7 @@ export function taskRepo(db: Db, scope: TaskScope) {
         isFloating: input.isFloating ?? false,
         recurrenceRrule: input.recurrenceRrule ?? null,
         repeatFrom: input.repeatFrom ?? 'due',
+        durationMinutes: input.durationMinutes ?? null,
         sortOrder,
         createdBy: scope.userId,
       })
@@ -572,6 +592,7 @@ export function taskRepo(db: Db, scope: TaskScope) {
     if (patch.isFloating !== undefined) set.isFloating = patch.isFloating;
     if (patch.recurrenceRrule !== undefined) set.recurrenceRrule = patch.recurrenceRrule;
     if (patch.repeatFrom !== undefined) set.repeatFrom = patch.repeatFrom;
+    if (patch.durationMinutes !== undefined) set.durationMinutes = patch.durationMinutes;
     if (patch.sortOrder !== undefined) set.sortOrder = patch.sortOrder;
 
     if (patch.listId !== undefined) {
@@ -818,7 +839,7 @@ export function taskRepo(db: Db, scope: TaskScope) {
     const win = windows(opts);
     const openCond = open();
 
-    const [todayRows, next7Rows, perListRows, perProjectRows, perTagRows, inboxRows] =
+    const [todayRows, next7Rows, myworkRows, perListRows, perProjectRows, perTagRows, inboxRows] =
       await Promise.all([
         db
           .select({ n: count() })
@@ -828,6 +849,18 @@ export function taskRepo(db: Db, scope: TaskScope) {
           .select({ n: count() })
           .from(tasks)
           .where(and(openCond, isNotNull(tasks.dueAt), lte(tasks.dueAt, win.endNext7))),
+        db
+          .select({ n: count() })
+          .from(tasks)
+          .where(
+            and(
+              openCond,
+              or(
+                and(isNotNull(tasks.projectId), eq(tasks.assigneeId, scope.userId)),
+                and(isNotNull(tasks.listId), isNotNull(tasks.dueAt)),
+              ),
+            ),
+          ),
         db
           .select({ listId: tasks.listId, n: count() })
           .from(tasks)
@@ -870,6 +903,7 @@ export function taskRepo(db: Db, scope: TaskScope) {
     return {
       today: todayRows[0]?.n ?? 0,
       next7: next7Rows[0]?.n ?? 0,
+      mywork: myworkRows[0]?.n ?? 0,
       inbox: inboxId ? (perList[inboxId] ?? 0) : 0,
       perList,
       perProject,

@@ -3,6 +3,7 @@ import { envelope, onError } from './errors';
 import { authMiddleware } from './middleware/auth';
 import { workspaceGate } from './middleware/workspace';
 import { bootstrapRoutes } from './routes/bootstrap';
+import { dataFeatureRoutes } from './routes/dataFeatures';
 import { devLoginRoutes } from './routes/devLogin';
 import { eventStreamRoute, eventTicketRoutes } from './routes/events';
 import { listRoutes } from './routes/lists';
@@ -63,6 +64,7 @@ export function createApp(deps: AppDeps): Hono<import('./types').AppEnv> {
   v1.route('/', listRoutes(deps));
   v1.route('/', phase5Routes(deps));
   v1.route('/', taskDomainRoutes(deps));
+  v1.route('/', dataFeatureRoutes(deps));
   v1.route('/', projectRoutes(deps));
   v1.route('/', statsRoutes(deps));
   v1.route('/', notifyRoutes(deps));

@@ -5,6 +5,7 @@ import type { KeyboardEvent, ReactNode } from 'react';
 
 import { useDataSource } from '../../data/DataSourceContext';
 import { useCreateTask, useLists, useTags } from '../../data/hooks';
+import { TemplatePicker } from '../../features/templates/TemplatePicker';
 import { DatePickerPopover } from '../../features/views/DatePickerPopover';
 import { parseQuickAdd } from '../../lib/quickadd/parse';
 import type { QuickAddToken } from '../../lib/quickadd/parse';
@@ -36,6 +37,7 @@ export function QuickAdd({
   const [focused, setFocused] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [templateOpen, setTemplateOpen] = useState(false);
   /** Explicit date from the §10.4 picker — overrides the chrono-parsed date. */
   const [pickedDue, setPickedDue] = useState<{ dueAt: string; isAllDay: boolean } | null>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -114,7 +116,23 @@ export function QuickAdd({
           focused ? 'border-accent bg-canvas' : 'border-transparent bg-surface'
         }`}
       >
-        <Plus size={16} className="shrink-0 text-muted" />
+        <div className="relative shrink-0">
+          <button
+            aria-label="Add from template"
+            title="Add from template"
+            onClick={() => setTemplateOpen((o) => !o)}
+            className={templateOpen ? 'text-accent' : 'text-muted hover:text-text'}
+          >
+            <Plus size={16} />
+          </button>
+          {templateOpen && (
+            <TemplatePicker
+              listId={targetListId}
+              listName={targetListName}
+              onClose={() => setTemplateOpen(false)}
+            />
+          )}
+        </div>
         <div className="relative h-full min-w-0 flex-1">
           {/* highlight overlay — same metrics as the input, sits underneath */}
           <div

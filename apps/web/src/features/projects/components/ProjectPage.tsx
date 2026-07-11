@@ -6,7 +6,7 @@
  * events for targeted invalidation (useProjectEvents).
  */
 import { useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 
 import { useAuth } from '../../../auth/AuthContext';
 import { IconRail } from '../../../components/rail/IconRail';
@@ -74,7 +74,9 @@ function ProjectContent({ projectId }: { projectId: string }) {
 
   const [tab, setTab] = useState<ProjectTab>('board');
   const [selectedSprintId, setSelectedSprintId] = useState<string | undefined>(undefined);
-  const [openTaskId, setOpenTaskId] = useState<string | null>(null);
+  // Deep link (/task/:id → /project/:id?task=…) opens the board panel on load.
+  const [searchParams] = useSearchParams();
+  const [openTaskId, setOpenTaskId] = useState<string | null>(searchParams.get('task'));
 
   const sprintList = useMemo(() => sprints ?? [], [sprints]);
   const selectedSprint = selectedSprintId

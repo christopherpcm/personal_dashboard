@@ -23,6 +23,11 @@ export interface TaskDataSource {
   /** Tasks for a sidebar view, unsorted; grouping/sorting is a UI concern. */
   getTasks(view: TaskView): Promise<Task[]>;
   /**
+   * Wave 3 "My Work": open tasks assigned to me across all projects + my own
+   * personal tasks that carry a due date. Grouping is a UI concern.
+   */
+  getMyWork(): Promise<Task[]>;
+  /**
    * Scheduled tasks whose due date falls in [fromIso, toIso], with recurring
    * tasks expanded to one entry per in-window occurrence. Powers the calendar
    * and timeline views (plan.md §6.3/6.4).
@@ -85,6 +90,8 @@ export interface CreateTaskInput {
   isAllDay?: boolean;
   tagIds?: string[];
   descriptionMd?: string;
+  /** Wave 3: estimated duration in minutes. */
+  durationMinutes?: number;
 }
 
 export interface UpdateTaskPatch {
@@ -102,6 +109,8 @@ export interface UpdateTaskPatch {
   status?: Task['status'];
   /** Replaces the full tag set. */
   tagIds?: string[];
+  /** Wave 3: estimated duration in minutes; null clears it. */
+  durationMinutes?: number | null;
 }
 
 export interface SubtaskPatch {

@@ -37,6 +37,8 @@ export const createTaskInput = z
     recurrenceRrule: rruleText.optional(),
     repeatFrom: repeatFromSchema.optional(),
     tagIds: z.array(z.uuid()).max(50).optional(),
+    /** Wave 3: expected duration in minutes for auto-scheduling (null = unsized). */
+    durationMinutes: z.number().int().min(0).max(100_000).optional(),
     sortOrder: z.number().finite().optional(),
   })
   .refine((v) => !(v.listId && v.projectId), {
@@ -61,6 +63,8 @@ export const updateTaskInput = z
     listId: z.uuid().optional(),
     /** Replace the full tag set (owner-scoped tags only). */
     tagIds: z.array(z.uuid()).max(50).optional(),
+    /** Wave 3: expected duration in minutes; null clears it (unsized). */
+    durationMinutes: z.number().int().min(0).max(100_000).nullable().optional(),
     sortOrder: z.number().finite().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, { message: 'Empty patch' });
@@ -217,6 +221,7 @@ export type ParsedTaskView =
   | { kind: 'all' }
   | { kind: 'range' }
   | { kind: 'assigneeMe' }
+  | { kind: 'mywork' }
   | { kind: 'list'; id: string }
   | { kind: 'tag'; id: string }
   | { kind: 'filter'; id: string };
@@ -251,6 +256,7 @@ export function parseTaskView(raw: string | undefined): ParsedTaskView | null {
     case 'trash':
     case 'all':
     case 'range':
+    case 'mywork':
       return { kind: value };
     case 'assignee:me':
       return { kind: 'assigneeMe' };

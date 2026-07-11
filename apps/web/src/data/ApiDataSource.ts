@@ -61,6 +61,7 @@ interface WireTask {
   projectId: string | null;
   recurrenceRrule: string | null;
   repeatFrom: 'due' | 'completion';
+  durationMinutes: number | null;
   occurrenceDate?: string;
   tagIds?: string[];
   subtasks?: WireSubtask[];
@@ -130,6 +131,7 @@ function mapTask(w: WireTask): Task {
     projectId: opt(w.projectId),
     recurrenceRrule: opt(w.recurrenceRrule),
     repeatFrom: w.repeatFrom,
+    durationMinutes: opt(w.durationMinutes),
     occurrenceDate: w.occurrenceDate,
     tagIds: w.tagIds ?? [],
     subtasks: (w.subtasks ?? []).map(mapSubtask),
@@ -192,6 +194,12 @@ export class ApiDataSource implements TaskDataSource {
     const res = await apiFetch<{ tasks: WireTask[] }>(`/v1/tasks?${params.toString()}`);
     const tasks = res.tasks.map(mapTask);
     return view.kind === 'project' ? tasks.filter((t) => t.projectId === view.projectId) : tasks;
+  }
+
+  async getMyWork(): Promise<Task[]> {
+    const params = new URLSearchParams({ view: 'mywork', tz: browserTz() });
+    const res = await apiFetch<{ tasks: WireTask[] }>(`/v1/tasks?${params.toString()}`);
+    return res.tasks.map(mapTask);
   }
 
   async getTasksInRange(fromIso: string, toIso: string): Promise<Task[]> {
