@@ -249,6 +249,7 @@ export function MainView({ view }: { view: TaskView }) {
                 targetListId={targetList.id}
                 targetListName={targetList.name}
                 defaultTagIds={defaultTagIds}
+                defaultDueToday={view.kind === 'today' || view.kind === 'next7'}
               />
             )}
 

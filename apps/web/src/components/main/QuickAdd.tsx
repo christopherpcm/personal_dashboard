@@ -1,5 +1,5 @@
 import { CalendarDays, Flag, Hash, List as ListIcon, Plus, X } from 'lucide-react';
-import { format } from 'date-fns';
+import { format, startOfDay } from 'date-fns';
 import { useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 
@@ -27,10 +27,14 @@ export function QuickAdd({
   targetListId,
   targetListName,
   defaultTagIds = [],
+  defaultDueToday = false,
 }: {
   targetListId: string;
   targetListName: string;
   defaultTagIds?: string[];
+  /** Date-scoped views (Today/Next 7): an undated quick-add defaults to due
+      today (all-day) so the new task stays visible where it was created. */
+  defaultDueToday?: boolean;
 }) {
   const [text, setText] = useState('');
   const [ignoredIds, setIgnoredIds] = useState<ReadonlySet<string>>(new Set());
@@ -74,12 +78,18 @@ export function QuickAdd({
         }
       }
 
+      // No explicit or parsed date on a date-scoped view → due today, all-day.
+      const fallbackDue =
+        defaultDueToday && !pickedDue && !parsed.dueAt
+          ? { dueAt: startOfDay(new Date()).toISOString(), isAllDay: true }
+          : null;
+
       await createTask.mutateAsync({
         title: parsed.title,
         listId: namedList?.id ?? targetListId,
         priority: parsed.priority,
-        dueAt: pickedDue?.dueAt ?? parsed.dueAt,
-        isAllDay: pickedDue ? pickedDue.isAllDay : parsed.isAllDay,
+        dueAt: pickedDue?.dueAt ?? parsed.dueAt ?? fallbackDue?.dueAt,
+        isAllDay: pickedDue ? pickedDue.isAllDay : fallbackDue ? true : parsed.isAllDay,
         tagIds: tagIds.size > 0 ? [...tagIds] : undefined,
       });
       setText('');
