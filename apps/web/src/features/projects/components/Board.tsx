@@ -15,9 +15,10 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
-import { useMoveBoardTask } from '../hooks';
+import { useCreateProjectTask, useMoveBoardTask, useUpdateProjectTask } from '../hooks';
 import type { BoardData, ProjectMember, ProjectTask } from '../types';
 import { STATUS_LABELS } from '../types';
 import { BoardCard } from './BoardCard';
@@ -42,18 +43,79 @@ function sortOrderAt(column: ProjectTask[], index: number): number {
   return (before + after) / 2;
 }
 
+/** Inline "+ Add task" at the bottom of a column (creates in the board's sprint). */
+function AddCard({
+  status,
+  onCreate,
+  pending,
+}: {
+  status: ProjectTask['status'];
+  onCreate: (title: string, status: ProjectTask['status']) => void;
+  pending: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState('');
+
+  const submit = () => {
+    const t = title.trim();
+    if (!t) {
+      setEditing(false);
+      return;
+    }
+    onCreate(t, status);
+    setTitle('');
+    // stay in editing mode so several tasks can be added in a row
+  };
+
+  if (!editing) {
+    return (
+      <button
+        onClick={() => setEditing(true)}
+        className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs text-muted transition-colors hover:bg-surface-hover hover:text-text"
+      >
+        <Plus size={14} /> Add task
+      </button>
+    );
+  }
+  return (
+    <input
+      autoFocus
+      value={title}
+      disabled={pending}
+      placeholder={`New task in ${STATUS_LABELS[status]}…`}
+      onChange={(e) => setTitle(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') submit();
+        if (e.key === 'Escape') {
+          setTitle('');
+          setEditing(false);
+        }
+      }}
+      onBlur={() => {
+        if (!title.trim()) setEditing(false);
+        else submit();
+      }}
+      className="rounded-md border border-accent bg-surface px-2 py-1.5 text-[13px] text-text outline-none placeholder:text-faint"
+    />
+  );
+}
+
 function Column({
   status,
   tasks,
   members,
   onOpen,
   canEdit,
+  onCreate,
+  createPending,
 }: {
   status: ProjectTask['status'];
   tasks: ProjectTask[];
   members: ProjectMember[];
   onOpen: (id: string) => void;
   canEdit: (t: ProjectTask) => boolean;
+  onCreate: ((title: string, status: ProjectTask['status']) => void) | null;
+  createPending: boolean;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `col:${status}`, data: { status } });
   return (
@@ -79,11 +141,12 @@ function Column({
             />
           ))}
         </SortableContext>
-        {tasks.length === 0 && (
+        {tasks.length === 0 && !onCreate && (
           <div className="flex flex-1 items-center justify-center py-6 text-xs text-faint">
             Drop tasks here
           </div>
         )}
+        {onCreate && <AddCard status={status} onCreate={onCreate} pending={createPending} />}
       </div>
     </div>
   );
@@ -96,6 +159,7 @@ export function Board({
   members,
   onOpenTask,
   canEditTask,
+  canCreate = false,
 }: {
   projectId: string;
   sprintId: string | undefined;
@@ -103,10 +167,27 @@ export function Board({
   members: ProjectMember[];
   onOpenTask: (id: string) => void;
   canEditTask: (t: ProjectTask) => boolean;
+  /** Member/admin may add tasks straight into a column (created in the board's sprint). */
+  canCreate?: boolean;
 }) {
   const move = useMoveBoardTask(projectId, sprintId);
+  const create = useCreateProjectTask(projectId);
+  const update = useUpdateProjectTask(projectId);
   const [activeId, setActiveId] = useState<string | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+
+  // Create in the RESOLVED sprint (board.sprint covers the "active sprint" default),
+  // then move non-"open" columns via a status PATCH (create has no status input).
+  const createInColumn = (title: string, status: ProjectTask['status']) => {
+    create.mutate(
+      { title, sprintId: board.sprint?.id ?? sprintId ?? null },
+      {
+        onSuccess: (task) => {
+          if (status !== 'open') update.mutate({ taskId: task.id, patch: { status } });
+        },
+      },
+    );
+  };
 
   const columns = useMemo(() => {
     const cols: Record<string, ProjectTask[]> = {};
@@ -172,6 +253,8 @@ export function Board({
             members={members}
             onOpen={onOpenTask}
             canEdit={canEditTask}
+            onCreate={canCreate ? createInColumn : null}
+            createPending={create.isPending}
           />
         ))}
       </div>

@@ -24,7 +24,7 @@ import {
   useWorkspaceRole,
 } from '../hooks';
 import type { Role, TaskPermCtx } from '../permissions';
-import { canEditTask } from '../permissions';
+import { canCreateTask, canEditTask } from '../permissions';
 import type { ProjectMember, ProjectTask, WorkloadRow } from '../types';
 import { ProjectDashboard } from '../../stats/ProjectDashboard';
 import { Avatar } from './ui';
@@ -145,6 +145,7 @@ function ProjectContent({ projectId }: { projectId: string }) {
                     members={members}
                     onOpenTask={setOpenTaskId}
                     canEditTask={canEditTaskFn}
+                    canCreate={canCreateTask(perm)}
                   />
                 </div>
               </>
