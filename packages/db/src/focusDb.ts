@@ -127,6 +127,23 @@ export function focusDb(db: Db, workspaceId: string, userId: string) {
     },
 
     /**
+     * Wave 3: total focused time the caller has logged against one task.
+     * focus_records are owner-private, so this is the caller's own time only
+     * (plan.md §4/§5). Task visibility is checked by the route before calling.
+     */
+    async timeSpentOnTask(taskId: string): Promise<{ totalSec: number; sessions: number }> {
+      const rows = await db
+        .select({
+          totalSec: sql<number>`coalesce(sum(${focusRecords.durationSec}), 0)::int`,
+          sessions: sql<number>`count(*)::int`,
+        })
+        .from(focusRecords)
+        .where(and(own(), eq(focusRecords.taskId, taskId)));
+      const row = rows[0];
+      return { totalSec: row?.totalSec ?? 0, sessions: row?.sessions ?? 0 };
+    },
+
+    /**
      * Link guard: may the caller attach a focus record to this task?
      * True only for tasks in THIS workspace that the caller can see as
      * "theirs": in one of their own lists, assigned to them, or created by

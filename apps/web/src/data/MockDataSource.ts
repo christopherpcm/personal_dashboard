@@ -198,6 +198,18 @@ export class MockDataSource implements TaskDataSource {
     return TASKS.filter((t) => matchesView(t, view)).map((t) => ({ ...t }));
   }
 
+  async getMyWork(): Promise<Task[]> {
+    await delay();
+    // Mock has no assignee model; approximate "My Work" as open project tasks
+    // (stand-in for assigned) + open dated personal tasks.
+    return TASKS.filter(
+      (t) =>
+        !t.deletedAt &&
+        !isDone(t) &&
+        (!!t.projectId || (!!t.listId && !!t.dueAt)),
+    ).map((t) => ({ ...t }));
+  }
+
   async getTasksInRange(fromIso: string, toIso: string): Promise<Task[]> {
     await delay();
     const from = new Date(fromIso).getTime();
@@ -226,6 +238,7 @@ export class MockDataSource implements TaskDataSource {
       isAllDay: input.isAllDay ?? false,
       tagIds: input.tagIds ?? [],
       descriptionMd: input.descriptionMd ?? '',
+      durationMinutes: input.durationMinutes,
       createdAt: iso(new Date()),
     });
     TASKS.unshift(task);
@@ -546,6 +559,7 @@ export class MockDataSource implements TaskDataSource {
       ).length,
       next7: open.filter((t) => t.dueAt && isBefore(new Date(t.dueAt), endOfDay(addDays(now, 7))))
         .length,
+      mywork: open.filter((t) => !!t.projectId || (!!t.listId && !!t.dueAt)).length,
       inbox: perList['inbox'] ?? 0,
       perList,
       perProject,

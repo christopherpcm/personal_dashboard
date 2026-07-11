@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Briefcase,
   CalendarDays,
   CheckSquare,
   ChevronsUpDown,
@@ -87,6 +88,12 @@ export function Sidebar() {
           icon={<InboxIcon size={17} />}
           label="Inbox"
           count={counts?.inbox ?? 0}
+        />
+        <Row
+          to="/mywork"
+          icon={<Briefcase size={17} />}
+          label="My Work"
+          count={counts?.mywork ?? 0}
         />
 
         <div className="mx-2.5 my-3 border-t border-border" />

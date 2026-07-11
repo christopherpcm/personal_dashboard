@@ -21,6 +21,12 @@ export function useTasks(view: TaskView) {
   return useQuery({ queryKey: viewKey(view), queryFn: () => ds.getTasks(view) });
 }
 
+/** Wave 3 "My Work" — assigned-to-me + dated personal tasks across projects. */
+export function useMyWork() {
+  const ds = useDataSource();
+  return useQuery({ queryKey: ['tasks', 'mywork'], queryFn: () => ds.getMyWork() });
+}
+
 /** Scheduled tasks within [fromIso, toIso] (calendar/timeline range view). */
 export function useTasksInRange(fromIso: string, toIso: string, enabled = true) {
   const ds = useDataSource();
