@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import type { TaskView } from '../../data/types';
 import { useLiveInvalidation } from '../../data/useLiveInvalidation';
+import { ToastHost } from '../../features/listux/ToastHost';
 import { useUiStore } from '../../store/uiStore';
 import { DetailPanel } from '../detail/DetailPanel';
 import { MainView } from '../main/MainView';
@@ -40,6 +41,8 @@ export function AppShell({ viewKind }: { viewKind: TaskView['kind'] }) {
         <MainView view={view} />
         <DetailPanel />
       </div>
+      {/* Bottom-center undo/notification toasts (list-UX bundle). */}
+      <ToastHost />
     </div>
   );
 }

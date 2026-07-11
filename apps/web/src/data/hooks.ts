@@ -74,7 +74,7 @@ export function useSidebarCounts() {
 // Invalidation helpers
 // ---------------------------------------------------------------------------
 
-function useInvalidateTasks() {
+export function useInvalidateTasks() {
   const qc = useQueryClient();
   return () => {
     void qc.invalidateQueries({ queryKey: ['tasks'] });

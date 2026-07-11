@@ -36,6 +36,25 @@ interface UiState {
   sidebarCollapsed: boolean;
   toggleSidebar: () => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
+
+  // -- List-UX: keyboard triage + multi-select (ephemeral, per view) ---------
+
+  /** Keyboard-triage highlighted task id, keyed by viewId. */
+  highlightByView: Record<string, string | null>;
+  setHighlight: (viewId: string, id: string | null) => void;
+
+  /** Multi-selected task ids, keyed by viewId (NOT persisted). */
+  selectionByView: Record<string, string[]>;
+  /** Range anchor for shift-click, keyed by viewId. */
+  selectionAnchor: Record<string, string | null>;
+  /** Toggle a single id in/out of the selection; sets it as the range anchor. */
+  toggleSelected: (viewId: string, id: string) => void;
+  /** Replace the whole selection for a view (used by shift-range). */
+  setSelection: (viewId: string, ids: string[]) => void;
+  /** Merge a set of ids into the selection (range union). */
+  addSelection: (viewId: string, ids: string[]) => void;
+  setAnchor: (viewId: string, id: string | null) => void;
+  clearSelection: (viewId: string) => void;
 }
 
 export const useUiStore = create<UiState>()(
@@ -68,6 +87,38 @@ export const useUiStore = create<UiState>()(
       sidebarCollapsed: false,
       toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
       setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
+
+      highlightByView: {},
+      setHighlight: (viewId, id) =>
+        set((s) => ({ highlightByView: { ...s.highlightByView, [viewId]: id } })),
+
+      selectionByView: {},
+      selectionAnchor: {},
+      toggleSelected: (viewId, id) =>
+        set((s) => {
+          const current = s.selectionByView[viewId] ?? [];
+          const next = current.includes(id)
+            ? current.filter((x) => x !== id)
+            : [...current, id];
+          return {
+            selectionByView: { ...s.selectionByView, [viewId]: next },
+            selectionAnchor: { ...s.selectionAnchor, [viewId]: id },
+          };
+        }),
+      setSelection: (viewId, ids) =>
+        set((s) => ({ selectionByView: { ...s.selectionByView, [viewId]: [...new Set(ids)] } })),
+      addSelection: (viewId, ids) =>
+        set((s) => {
+          const merged = new Set([...(s.selectionByView[viewId] ?? []), ...ids]);
+          return { selectionByView: { ...s.selectionByView, [viewId]: [...merged] } };
+        }),
+      setAnchor: (viewId, id) =>
+        set((s) => ({ selectionAnchor: { ...s.selectionAnchor, [viewId]: id } })),
+      clearSelection: (viewId) =>
+        set((s) => ({
+          selectionByView: { ...s.selectionByView, [viewId]: [] },
+          selectionAnchor: { ...s.selectionAnchor, [viewId]: null },
+        })),
     }),
     {
       name: 'flowtick.ui',

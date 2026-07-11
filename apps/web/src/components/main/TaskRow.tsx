@@ -3,6 +3,8 @@ import { Check, RotateCcw } from 'lucide-react';
 
 import { useRestoreTask, useToggleComplete } from '../../data/hooks';
 import type { List, Task } from '../../data/types';
+import { useListUx } from '../../features/listux/ListUxContext';
+import { useTaskActions } from '../../features/listux/useTaskActions';
 import { dueKind, formatDue } from '../../lib/dates';
 import { useUiStore } from '../../store/uiStore';
 
@@ -29,11 +31,14 @@ function dueClass(task: Task): string {
 export function TaskRow({
   task,
   lists,
+  viewId,
   sortable = false,
   trashMode = false,
 }: {
   task: Task;
   lists: List[];
+  /** Owning view id — keys the highlight / multi-select state. */
+  viewId: string;
   /** Row participates in the group's drag-to-reorder. */
   sortable?: boolean;
   /** Trash view: restore instead of complete. */
@@ -42,8 +47,14 @@ export function TaskRow({
   const selectedTaskId = useUiStore((s) => s.selectedTaskId);
   const selectTask = useUiStore((s) => s.selectTask);
   const hideDetails = useUiStore((s) => s.hideDetails);
+  const toggleSelected = useUiStore((s) => s.toggleSelected);
+  const multiSelected = useUiStore((s) => !!s.selectionByView[viewId]?.includes(task.id));
+  const selectionCount = useUiStore((s) => s.selectionByView[viewId]?.length ?? 0);
+  const highlighted = useUiStore((s) => s.highlightByView[viewId] === task.id);
   const toggle = useToggleComplete();
   const restore = useRestoreTask();
+  const actions = useTaskActions();
+  const listux = useListUx();
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
@@ -51,12 +62,21 @@ export function TaskRow({
   });
 
   const done = task.status === 'done' || task.status === 'wontdo';
-  const selected = selectedTaskId === task.id;
+  const detailOpen = selectedTaskId === task.id;
+  const selectionMode = !!listux?.active && selectionCount > 0;
   const listName = task.listId ? (lists.find((l) => l.id === task.listId)?.name ?? '') : '';
+
+  const bg = multiSelected
+    ? 'bg-selected'
+    : detailOpen
+      ? 'bg-selected'
+      : 'hover:bg-surface-hover';
+  const ring = highlighted ? 'ring-2 ring-inset ring-accent' : '';
 
   return (
     <div
       ref={setNodeRef}
+      data-task-row={task.id}
       style={{
         transform: transform
           ? `translate3d(${Math.round(transform.x)}px, ${Math.round(transform.y)}px, 0)`
@@ -65,26 +85,43 @@ export function TaskRow({
       }}
       {...attributes}
       {...listeners}
-      onClick={() => selectTask(task.id)}
-      className={`group flex h-10 cursor-pointer items-center gap-3 rounded px-2.5 ${
-        selected ? 'bg-selected' : 'hover:bg-surface-hover'
-      } ${isDragging ? 'z-10 opacity-70' : ''}`}
+      onClick={(e) => (listux?.active ? listux.onRowClick(e, task.id) : selectTask(task.id))}
+      className={`group flex h-10 cursor-pointer items-center gap-3 rounded px-2.5 ${bg} ${ring} ${
+        isDragging ? 'z-10 opacity-70' : ''
+      }`}
     >
-      {/* circular checkbox, priority-colored ring */}
-      {!trashMode && (
-        <button
-          aria-label={done ? 'Reopen task' : 'Complete task'}
-          onClick={(e) => {
-            e.stopPropagation();
-            toggle.mutate({ id: task.id, done: !done });
-          }}
-          className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors ${
-            done ? 'border-[#4A4A4A] bg-[#3A3A3A]' : RING[task.priority]
-          }`}
-        >
-          {done && <Check size={12} strokeWidth={3} className="text-[#8A8A8A]" />}
-        </button>
-      )}
+      {/* leading control: multi-select checkbox in selection mode, else complete */}
+      {!trashMode &&
+        (selectionMode ? (
+          <button
+            aria-label={multiSelected ? 'Deselect task' : 'Select task'}
+            aria-pressed={multiSelected}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleSelected(viewId, task.id);
+            }}
+            className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border-[1.5px] transition-colors ${
+              multiSelected ? 'border-accent bg-accent text-white' : 'border-muted'
+            }`}
+          >
+            {multiSelected && <Check size={12} strokeWidth={3} />}
+          </button>
+        ) : (
+          <button
+            aria-label={done ? 'Reopen task' : 'Complete task'}
+            onClick={(e) => {
+              e.stopPropagation();
+              // Completing shows an undo toast (§1); reopening is a plain toggle.
+              if (done) toggle.mutate({ id: task.id, done: false });
+              else void actions.completeTasks([task]);
+            }}
+            className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors ${
+              done ? 'border-[#4A4A4A] bg-[#3A3A3A]' : RING[task.priority]
+            }`}
+          >
+            {done && <Check size={12} strokeWidth={3} className="text-[#8A8A8A]" />}
+          </button>
+        ))}
 
       <span
         className={`min-w-0 flex-1 truncate text-[14px] ${
