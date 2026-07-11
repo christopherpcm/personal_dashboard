@@ -67,3 +67,40 @@ export function activeTasksCond(db: Db, scope: TaskScope): SQL {
 export function openTasksCond(db: Db, scope: TaskScope): SQL {
   return and(activeTasksCond(db, scope), inArray(tasks.status, [...OPEN_STATUSES])) as SQL;
 }
+
+// ---------------------------------------------------------------------------
+// Date-scoped personal views (Item D)
+// ---------------------------------------------------------------------------
+
+/**
+ * Condition: the task's home is a project the caller can see AND it is assigned
+ * to the caller. Project tasks in the date-scoped personal views surface only
+ * when they are mine — a teammate's task in a shared project stays out.
+ */
+export function inAssignedProjectCond(db: Db, scope: TaskScope): SQL {
+  return and(inVisibleProjectCond(db, scope), eq(tasks.assigneeId, scope.userId)) as SQL;
+}
+
+/**
+ * NARROWER visibility for the date-scoped personal views (today / next7 /
+ * range) and their matching sidebar counts: personal-list tasks unchanged
+ * (owner-only), project tasks ONLY when `assignee_id = me`. This keeps
+ * teammates' tasks in shared projects out of a caller's personal date views.
+ * Every other query keeps the full `visibleTasksCond`.
+ */
+export function dateScopedVisibleCond(db: Db, scope: TaskScope): SQL {
+  return and(
+    eq(tasks.workspaceId, scope.workspaceId),
+    or(inOwnListCond(db, scope), inAssignedProjectCond(db, scope)),
+  ) as SQL;
+}
+
+/** Date-scoped visible AND not soft-deleted (for the `range` view). */
+export function dateScopedActiveCond(db: Db, scope: TaskScope): SQL {
+  return and(dateScopedVisibleCond(db, scope), isNull(tasks.deletedAt)) as SQL;
+}
+
+/** Date-scoped visible, not deleted, and open (for `today` / `next7`). */
+export function dateScopedOpenCond(db: Db, scope: TaskScope): SQL {
+  return and(dateScopedActiveCond(db, scope), inArray(tasks.status, [...OPEN_STATUSES])) as SQL;
+}

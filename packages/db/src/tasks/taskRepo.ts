@@ -43,7 +43,14 @@ import {
 import { logTaskActivity } from './activity';
 import { DomainError, notFound } from './errors';
 import { filterRulesCondition, type FilterWindows } from './filterTranslate';
-import { activeTasksCond, openTasksCond, visibleTasksCond, type TaskScope } from './visibility';
+import {
+  activeTasksCond,
+  dateScopedActiveCond,
+  dateScopedOpenCond,
+  openTasksCond,
+  visibleTasksCond,
+  type TaskScope,
+} from './visibility';
 
 export type TaskRow = typeof tasks.$inferSelect;
 export type SubtaskRow = typeof subtasks.$inferSelect;
@@ -87,6 +94,9 @@ export function taskRepo(db: Db, scope: TaskScope) {
   const visible = () => visibleTasksCond(db, scope);
   const active = () => activeTasksCond(db, scope);
   const open = () => openTasksCond(db, scope);
+  // Item D: today/next7/range scope project tasks to the caller's assignments.
+  const activeDateScoped = () => dateScopedActiveCond(db, scope);
+  const openDateScoped = () => dateScopedOpenCond(db, scope);
 
   async function firstOrNull(cond: SQL): Promise<TaskRow | null> {
     const rows = await db.select().from(tasks).where(cond).limit(1);
@@ -236,10 +246,12 @@ export function taskRepo(db: Db, scope: TaskScope) {
         cond = active();
         break;
       case 'today':
-        cond = and(open(), isNotNull(tasks.dueAt), lte(tasks.dueAt, win.endToday)) as SQL;
+        // Item D: personal dated tasks + project tasks assigned to me only.
+        cond = and(openDateScoped(), isNotNull(tasks.dueAt), lte(tasks.dueAt, win.endToday)) as SQL;
         break;
       case 'next7':
-        cond = and(open(), isNotNull(tasks.dueAt), lte(tasks.dueAt, win.endNext7)) as SQL;
+        // Item D: personal dated tasks + project tasks assigned to me only.
+        cond = and(openDateScoped(), isNotNull(tasks.dueAt), lte(tasks.dueAt, win.endNext7)) as SQL;
         break;
       case 'range': {
         if (!opts.from || !opts.to) {
@@ -250,8 +262,11 @@ export function taskRepo(db: Db, scope: TaskScope) {
         // Wave 3: auto-scheduled tasks additionally surface by their start_at, so
         // a placement lands on the calendar even when the task's own due date
         // sits outside the visible window (or was preserved further out).
+        // Item D: date-scoped visibility — project tasks appear only when
+        // assigned to the caller (the auto-scheduler only ever places the
+        // caller's own tasks, so its placements stay visible here).
         cond = and(
-          active(),
+          activeDateScoped(),
           or(
             and(
               isNotNull(tasks.dueAt),
@@ -851,17 +866,20 @@ export function taskRepo(db: Db, scope: TaskScope) {
   async function sidebarCounts(opts: ViewOptions): Promise<SidebarCountsResult> {
     const win = windows(opts);
     const openCond = open();
+    // Item D: today/next7 badges must match their views — project tasks only
+    // when assigned to me. perList/perProject/perTag/inbox keep full visibility.
+    const openScopedCond = openDateScoped();
 
     const [todayRows, next7Rows, myworkRows, perListRows, perProjectRows, perTagRows, inboxRows] =
       await Promise.all([
         db
           .select({ n: count() })
           .from(tasks)
-          .where(and(openCond, isNotNull(tasks.dueAt), lte(tasks.dueAt, win.endToday))),
+          .where(and(openScopedCond, isNotNull(tasks.dueAt), lte(tasks.dueAt, win.endToday))),
         db
           .select({ n: count() })
           .from(tasks)
-          .where(and(openCond, isNotNull(tasks.dueAt), lte(tasks.dueAt, win.endNext7))),
+          .where(and(openScopedCond, isNotNull(tasks.dueAt), lte(tasks.dueAt, win.endNext7))),
         db
           .select({ n: count() })
           .from(tasks)
