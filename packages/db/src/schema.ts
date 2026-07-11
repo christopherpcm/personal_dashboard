@@ -51,6 +51,7 @@ export const reminderChannelEnum = pgEnum('reminder_channel', ['inapp', 'push'])
 export const sprintStatusEnum = pgEnum('sprint_status', ['planned', 'active', 'completed']);
 export const focusTypeEnum = pgEnum('focus_type', ['pomo', 'stopwatch']);
 export const projectStatusEnum = pgEnum('project_status', ['active', 'archived']);
+export const calendarProviderEnum = pgEnum('calendar_provider', ['google', 'microsoft']);
 
 const bytea = customType<{ data: Buffer; notNull: false; default: false }>({
   dataType() {
@@ -297,6 +298,10 @@ export const tasks = pgTable(
     assigneeId: text('assignee_id').references(() => users.id, { onDelete: 'set null' }),
     estimatePoints: doublePrecision('estimate_points'),
     estimatedPomo: integer('estimated_pomo'),
+    /** Wave 3: expected duration for auto-scheduling (minutes; null = unsized). */
+    durationMinutes: integer('duration_minutes'),
+    /** Wave 3: placement was made by the auto-scheduler (it may re-place these). */
+    autoScheduled: boolean('auto_scheduled').notNull().default(false),
     sortOrder: doublePrecision('sort_order').notNull().default(0),
     createdBy: text('created_by')
       .notNull()
@@ -660,6 +665,59 @@ export const calendarSubscriptions = pgTable(
     cachedEvents: jsonb('cached_events').notNull().default([]),
   },
   (t) => [index('calendar_subscriptions_ws_user_idx').on(t.workspaceId, t.userId)],
+);
+
+/** Wave 3: reusable task structures (title/description/subtasks/checklist/tags in payload). */
+export const taskTemplates = pgTable(
+  'task_templates',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    ownerUserId: text('owner_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** Template body: { title, descriptionMd?, priority?, tags?: string[], subtasks?: {title}[], checklist?: {text}[], durationMinutes? } */
+    payload: jsonb('payload').notNull(),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [index('task_templates_ws_owner_idx').on(t.workspaceId, t.ownerUserId)],
+);
+
+/**
+ * Wave 3: connected external calendars (Google / Microsoft) for two-way sync.
+ * Tokens live server-side only; rows are user-scoped like calendar_subscriptions.
+ * cached_busy mirrors the iCal pattern: pulled busy blocks the calendar overlay
+ * and auto-scheduler read without hitting provider APIs.
+ */
+export const calendarAccounts = pgTable(
+  'calendar_accounts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    provider: calendarProviderEnum('provider').notNull(),
+    accountEmail: text('account_email').notNull(),
+    accessToken: text('access_token').notNull(),
+    refreshToken: text('refresh_token'),
+    tokenExpiresAt: timestamptz('token_expires_at'),
+    /** Provider incremental-sync cursor (Google syncToken / MS deltaLink). */
+    syncCursor: text('sync_cursor'),
+    /** Provider calendar id FlowTick pushes task events into (created on connect). */
+    targetCalendarId: text('target_calendar_id'),
+    lastSyncedAt: timestamptz('last_synced_at'),
+    lastError: text('last_error'),
+    cachedBusy: jsonb('cached_busy').notNull().default([]),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('calendar_accounts_ws_user_idx').on(t.workspaceId, t.userId)],
 );
 
 /** Pre-aggregated KPI cache written by advisory-locked cron (plan.md §9). */

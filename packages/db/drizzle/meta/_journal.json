@@ -15,6 +15,13 @@
       "when": 1783442179982,
       "tag": "0001_graceful_forge",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1783763844381,
+      "tag": "0002_wave3_templates_calendar_autoschedule",
+      "breakpoints": true
     }
   ]
 }
