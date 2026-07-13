@@ -389,7 +389,7 @@ export function SettingsPage() {
             </Section>
 
             <Section icon={<CalendarSync size={15} />} title="Calendar sync">
-              <CalendarSyncSettings />
+              <CalendarSyncSettings isAdmin={isAdmin} />
             </Section>
 
             <AutoScheduleSettings />

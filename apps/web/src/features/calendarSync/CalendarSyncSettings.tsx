@@ -35,7 +35,7 @@ function relTime(iso: string | null): string {
   return new Date(iso).toLocaleDateString();
 }
 
-export function CalendarSyncSettings() {
+export function CalendarSyncSettings({ isAdmin }: { isAdmin: boolean }) {
   const [status, setStatus] = useState<CalendarSyncStatusDto | 'loading' | 'error'>('loading');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -116,8 +116,12 @@ export function CalendarSyncSettings() {
         times from your calendar overlay the FlowTick calendar.
       </p>
 
-      {CALENDAR_PROVIDERS.map((provider) => {
+      {CALENDAR_PROVIDERS.filter((provider) => provider !== 'google').map((provider) => {
         const configured = status.providers[provider];
+        // Members/project admins can't act on "not configured" — only global
+        // admins can set the server env vars, so hide the row entirely for
+        // everyone else until it's actually usable.
+        if (!configured && !isAdmin) return null;
         return (
           <div key={provider} className="flex items-center justify-between gap-4">
             <div className="min-w-0">
@@ -125,7 +129,7 @@ export function CalendarSyncSettings() {
                 <Calendar size={14} className="text-muted" />
                 {CALENDAR_PROVIDER_LABEL[provider]}
               </p>
-              {!configured && (
+              {!configured && isAdmin && (
                 <p className="mt-0.5 text-xs text-faint">
                   Not configured on the server (set {CALENDAR_PROVIDER_ENV[provider].join(' + ')}).
                 </p>
