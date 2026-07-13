@@ -158,3 +158,97 @@ describe.skipIf(!dbUrl)('dev login route (integration)', () => {
     expect(body.error.code).toBe('invalid_request');
   });
 });
+
+describe.skipIf(!dbUrl)('auto-provisioning from an Entra role claim (integration)', () => {
+  const servers: RunningServer[] = [];
+
+  afterAll(async () => {
+    for (const s of servers) await s.close();
+  });
+
+  function stubVerifierFor(claimsByToken: Record<string, TokenClaims>) {
+    return {
+      verify: async (token: string): Promise<TokenClaims> => {
+        const claims = claimsByToken[token];
+        if (!claims) throw new Error('unknown test token');
+        return claims;
+      },
+    };
+  }
+
+  it('creates a membership with the claimed role on first authenticated request', async () => {
+    const adminClaims: TokenClaims = { sub: 'entra-admin', email: 'entra-admin@flowtick.dev' };
+    const newPersonClaims: TokenClaims = {
+      sub: 'entra-newperson',
+      email: 'entra-newperson@flowtick.dev',
+      role: 'project_admin',
+    };
+    const verifier = stubVerifierFor({
+      'admin-token': adminClaims,
+      'new-person-token': newPersonClaims,
+    });
+
+    // First server: create the workspace as admin (no auto-provision needed for this call).
+    const bootServer = await startTestServer(dbUrl, { verifier });
+    servers.push(bootServer);
+    const wsRes = await api(bootServer.url, 'admin-token', 'POST', '/v1/workspaces', {
+      body: { name: 'Auto Provision Integration WS' },
+    });
+    expect(wsRes.status).toBe(201);
+    const workspaceId = wsRes.body.workspace.id as string;
+
+    // Second server: same DB, auto-provisioning enabled for that workspace.
+    const server = await startTestServer(dbUrl, {
+      verifier,
+      autoProvisionWorkspaceId: workspaceId,
+    });
+    servers.push(server);
+
+    const meRes = await api(server.url, 'new-person-token', 'GET', '/v1/me');
+    expect(meRes.status).toBe(200);
+    const membership = (meRes.body.workspaces as Array<{ id: string; role: string }>).find(
+      (w) => w.id === workspaceId,
+    );
+    expect(membership).toBeDefined();
+    expect(membership?.role).toBe('project_admin');
+  });
+
+  it('defaults to member when the token carries no role claim', async () => {
+    const adminClaims: TokenClaims = { sub: 'entra-admin-2', email: 'entra-admin-2@flowtick.dev' };
+    const noRoleClaims: TokenClaims = { sub: 'entra-norole', email: 'entra-norole@flowtick.dev' };
+    const verifier = stubVerifierFor({
+      'admin-token-2': adminClaims,
+      'no-role-token': noRoleClaims,
+    });
+
+    const bootServer = await startTestServer(dbUrl, { verifier });
+    servers.push(bootServer);
+    const wsRes = await api(bootServer.url, 'admin-token-2', 'POST', '/v1/workspaces', {
+      body: { name: 'Auto Provision Default Role WS' },
+    });
+    const workspaceId = wsRes.body.workspace.id as string;
+
+    const server = await startTestServer(dbUrl, {
+      verifier,
+      autoProvisionWorkspaceId: workspaceId,
+    });
+    servers.push(server);
+
+    const meRes = await api(server.url, 'no-role-token', 'GET', '/v1/me');
+    const membership = (meRes.body.workspaces as Array<{ id: string; role: string }>).find(
+      (w) => w.id === workspaceId,
+    );
+    expect(membership?.role).toBe('member');
+  });
+
+  it('does not auto-provision when AUTO_PROVISION_WORKSPACE_ID is unset', async () => {
+    const claims: TokenClaims = { sub: 'entra-noauto', email: 'entra-noauto@flowtick.dev' };
+    const verifier = stubVerifierFor({ 'noauto-token': claims });
+    const server = await startTestServer(dbUrl, { verifier }); // no autoProvisionWorkspaceId
+    servers.push(server);
+
+    const meRes = await api(server.url, 'noauto-token', 'GET', '/v1/me');
+    expect(meRes.status).toBe(200);
+    expect(meRes.body.workspaces).toEqual([]);
+  });
+});

@@ -24,6 +24,7 @@ async function main(): Promise<void> {
     devJwtSecret: env.devJwtSecret,
     webDistDir: env.webDistDir,
     cognito: env.cognito,
+    autoProvisionWorkspaceId: env.autoProvisionWorkspaceId,
   });
 
   console.log(`[api] listening on ${server.url} (healthz: ${server.url}/healthz)`);

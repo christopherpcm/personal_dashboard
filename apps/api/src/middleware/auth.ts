@@ -1,14 +1,18 @@
 import { createMiddleware } from 'hono/factory';
-import { acceptOpenInvites, upsertUserFromClaims } from '@flowtick/db';
+import { acceptOpenInvites, autoProvisionMembership, upsertUserFromClaims } from '@flowtick/db';
 import { ApiError } from '../errors';
 import type { AppDeps, AppEnv } from '../types';
 
 /**
  * Bearer-token auth (plan.md §5.1): userId/email come ONLY from the verified
  * token, never the body. Login side effects on ANY authenticated request:
- * upsert the users row from token claims and accept matching open invites.
+ * upsert the users row from token claims, accept matching open invites, and
+ * (when AUTO_PROVISION_WORKSPACE_ID is set) auto-join that workspace using
+ * the token's role claim — see docs/superpowers/specs/2026-07-13-entra-id-sso-design.md.
  */
-export function authMiddleware(deps: Pick<AppDeps, 'verifier' | 'db'>) {
+export function authMiddleware(
+  deps: Pick<AppDeps, 'verifier' | 'db' | 'autoProvisionWorkspaceId'>,
+) {
   return createMiddleware<AppEnv>(async (c, next) => {
     const header = c.req.header('authorization');
     if (!header || !header.toLowerCase().startsWith('bearer ')) {
@@ -25,6 +29,14 @@ export function authMiddleware(deps: Pick<AppDeps, 'verifier' | 'db'>) {
 
     const user = await upsertUserFromClaims(deps.db, claims);
     await acceptOpenInvites(deps.db, user.id, user.email);
+    if (deps.autoProvisionWorkspaceId) {
+      await autoProvisionMembership(
+        deps.db,
+        deps.autoProvisionWorkspaceId,
+        user.id,
+        claims.role ?? 'member',
+      );
+    }
 
     c.set('user', user);
     await next();
