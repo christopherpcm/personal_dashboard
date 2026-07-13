@@ -20,7 +20,6 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../../auth/AuthContext';
 import { AutoScheduleSettings } from '../autoschedule/AutoScheduleSettings';
@@ -246,7 +245,6 @@ function AppLockSettings() {
 export function SettingsPage() {
   const { session, offline, provider } = useAuth();
   const prefs = usePrefs();
-  const navigate = useNavigate();
   const qc = useQueryClient();
   const workspaces = useWorkspaceStore((s) => s.workspaces);
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
@@ -260,7 +258,8 @@ export function SettingsPage() {
     if (id === activeWorkspaceId) return;
     setActiveWorkspace(id);
     qc.clear(); // full re-scope: every query belongs to the previous workspace
-    navigate('/today');
+    // Stay on Settings — everything here is user-level or refetches under the
+    // new workspace scope. (The profile-menu switcher still lands on /today.)
   };
 
   const onImportFile = async (file: File | null) => {
