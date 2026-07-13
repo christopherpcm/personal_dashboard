@@ -36,6 +36,8 @@ export interface ApiEnv {
   webDistDir: string;
   /** Optional so partial ApiEnv literals (e.g. the verifier config) still type. */
   calendarSync?: CalendarSyncEnv;
+  /** Workspace new Entra-authenticated users auto-join when they have no membership yet. */
+  autoProvisionWorkspaceId?: string | null;
 }
 
 /** Both id+secret must be present for a provider to be considered configured. */
@@ -91,6 +93,7 @@ export function loadEnv(env: NodeJS.ProcessEnv = process.env): ApiEnv {
     cognito,
     devJwtSecret: env.DEV_JWT_SECRET ?? DEFAULT_DEV_JWT_SECRET,
     webDistDir: env.WEB_DIST_DIR ? path.resolve(env.WEB_DIST_DIR) : defaultWebDist,
+    autoProvisionWorkspaceId: env.AUTO_PROVISION_WORKSPACE_ID ?? null,
     calendarSync: {
       google: calendarCreds(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
       microsoft: calendarCreds(env.MS_CLIENT_ID, env.MS_CLIENT_SECRET),

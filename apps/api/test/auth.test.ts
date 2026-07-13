@@ -66,6 +66,19 @@ describe('loadEnv', () => {
     const env = loadEnv({ ...baseEnv } as NodeJS.ProcessEnv);
     expect(createVerifier(env)).toBeInstanceOf(DevVerifier);
   });
+
+  it('AUTO_PROVISION_WORKSPACE_ID is null when unset', () => {
+    const env = loadEnv({ ...baseEnv } as NodeJS.ProcessEnv);
+    expect(env.autoProvisionWorkspaceId).toBeNull();
+  });
+
+  it('AUTO_PROVISION_WORKSPACE_ID is passed through when set', () => {
+    const env = loadEnv({
+      ...baseEnv,
+      AUTO_PROVISION_WORKSPACE_ID: '11111111-1111-1111-1111-111111111111',
+    } as NodeJS.ProcessEnv);
+    expect(env.autoProvisionWorkspaceId).toBe('11111111-1111-1111-1111-111111111111');
+  });
 });
 
 describe('DevVerifier', () => {
