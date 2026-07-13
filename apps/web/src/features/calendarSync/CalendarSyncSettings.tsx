@@ -118,6 +118,9 @@ export function CalendarSyncSettings({ isAdmin }: { isAdmin: boolean }) {
 
       {CALENDAR_PROVIDERS.filter((provider) => provider !== 'google').map((provider) => {
         const configured = status.providers[provider];
+        // Only one account per provider — once connected, hide the "Connect"
+        // row entirely (the connected-accounts list below is the only UI).
+        if (status.accounts.some((acc) => acc.provider === provider)) return null;
         // Members/project admins can't act on "not configured" — only global
         // admins can set the server env vars, so hide the row entirely for
         // everyone else until it's actually usable.

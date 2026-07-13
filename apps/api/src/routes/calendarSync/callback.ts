@@ -52,7 +52,10 @@ export function calendarSyncCallbackRoute(deps: AppDeps): Hono<AppEnv> {
 
     try {
       const conn = await establishConnection(provider, code, redirectUriFor(provider));
-      await calendarAccountsRepo(deps.db, state.workspaceId, state.userId).create({
+      const repo = calendarAccountsRepo(deps.db, state.workspaceId, state.userId);
+      // Only one account per provider per user — reconnecting replaces, not duplicates.
+      await repo.deleteByProvider(provider);
+      await repo.create({
         provider,
         accountEmail: conn.accountEmail,
         accessToken: conn.accessToken,
