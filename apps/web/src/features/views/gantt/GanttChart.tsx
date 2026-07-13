@@ -34,7 +34,7 @@ export type GanttCommit =
   | { kind: 'resize-start'; startDay: Date }
   | { kind: 'resize-end'; endDay: Date };
 
-const DAY_W = 34;
+const DAY_W = 70;
 const ROW_H = 36;
 const LABEL_W = 220;
 
@@ -368,9 +368,7 @@ export function GanttChart({
                     style={{
                       left: x,
                       top: g.row * ROW_H + 6,
-                      minWidth: Math.max(w, DAY_W - 4),
-                      width: 'max-content',
-                      maxWidth: gridW - x,
+                      width: Math.max(w, DAY_W - 4),
                       height: ROW_H - 12,
                       background: `color-mix(in srgb, ${g.item.color} 22%, transparent)`,
                       borderLeft: `3px solid ${g.item.color}`,
