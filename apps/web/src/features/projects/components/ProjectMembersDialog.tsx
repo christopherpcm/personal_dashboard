@@ -17,10 +17,13 @@ function label(displayName: string | null, email: string): string {
 export function ProjectMembersDialog({
   projectId,
   canManage,
+  isGlobalAdmin,
   onClose,
 }: {
   projectId: string;
   canManage: boolean;
+  /** Only a global_admin may remove the project's lead directly. */
+  isGlobalAdmin: boolean;
   onClose: () => void;
 }) {
   const { data } = useProject(projectId);
@@ -53,8 +56,29 @@ export function ProjectMembersDialog({
                   <p className="truncate text-xs text-muted">{m.email}</p>
                 </div>
                 {m.isLead ? (
-                  <span className="flex items-center gap-1 text-xs text-warning" title="Project lead">
-                    <Crown size={13} /> Lead
+                  <span className="flex items-center gap-2">
+                    <span className="flex items-center gap-1 text-xs text-warning" title="Project lead">
+                      <Crown size={13} /> Lead
+                    </span>
+                    {isGlobalAdmin && (
+                      <button
+                        title="Remove lead from project"
+                        aria-label={`Remove ${label(m.displayName, m.email)} (project lead)`}
+                        disabled={remove.isPending}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `Remove ${label(m.displayName, m.email)} as project lead? The project will have no lead until you assign a new one.`,
+                            )
+                          ) {
+                            remove.mutate(m.userId);
+                          }
+                        }}
+                        className="rounded p-1 text-muted hover:bg-danger/10 hover:text-danger disabled:opacity-50"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
                   </span>
                 ) : (
                   canManage && (
