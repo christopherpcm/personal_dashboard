@@ -227,7 +227,13 @@ export function projectCrudRoutes(deps: AppDeps): Hono<AppEnv> {
     requireCan(c, 'project.members.manage', ctx.resource());
     const targetId = c.req.param('uid');
     if (targetId === ctx.project.leadUserId) {
-      throw new ApiError(409, 'conflict', 'Change the project lead before removing them');
+      // A project_admin lead must reassign the lead role before removing
+      // themselves; global_admin can force it through directly (clearing
+      // the lead slot rather than leaving it pointing at a removed member).
+      if (c.get('role') !== 'global_admin') {
+        throw new ApiError(409, 'conflict', 'Change the project lead before removing them');
+      }
+      await ctx.scope.projects.update(ctx.project.id, { leadUserId: null });
     }
     const removed = await ctx.scope.members.remove(ctx.project.id, targetId);
     if (!removed) {
