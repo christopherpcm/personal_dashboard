@@ -3,9 +3,9 @@
  * A brand-new user with zero memberships must be able to call these.
  */
 import { Hono } from 'hono';
-import { createWorkspaceInput } from '@flowtick/shared';
+import { can, createWorkspaceInput } from '@flowtick/shared';
 import { createWorkspace, publishEvent, workspacesForUser } from '@flowtick/db';
-import { parseBody } from '../errors';
+import { ApiError, parseBody } from '../errors';
 import type { AppDeps, AppEnv } from '../types';
 
 export function bootstrapRoutes(deps: AppDeps): Hono<AppEnv> {
@@ -34,9 +34,16 @@ export function bootstrapRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json({ workspaces });
   });
 
-  // POST /v1/workspaces -> creator becomes global_admin + gets an Inbox list
+  // POST /v1/workspaces -> creator becomes global_admin + gets an Inbox list.
+  // Gated: a brand-new user with zero memberships may bootstrap their first
+  // workspace; anyone with existing memberships needs global_admin in at
+  // least one of them (plain members/project_admins can't spin up extras).
   app.post('/workspaces', async (c) => {
     const user = c.get('user');
+    const existing = await workspacesForUser(deps.db, user.id);
+    if (existing.length > 0 && !existing.some((w) => can(w.role, 'workspace.create'))) {
+      throw new ApiError(403, 'forbidden', 'Only a global admin can create additional workspaces');
+    }
     const input = await parseBody(c, createWorkspaceInput);
     const workspace = await createWorkspace(deps.db, input.name, user.id);
     await publishEvent(deps.sql, workspace.id, {

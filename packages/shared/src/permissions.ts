@@ -28,6 +28,7 @@ export const PERMISSION_ACTIONS = [
   // Workspace administration
   'workspace.view',
   'workspace.manageSettings',
+  'workspace.create',
   'workspace.members.view',
   'workspace.members.invite',
   'workspace.members.changeRole',
@@ -74,8 +75,12 @@ const creator = (r: ResourceContext) => r.isCreator === true;
 const PERMISSIONS: Record<PermissionAction, Record<Role, Rule>> = {
   'workspace.view': { member: true, project_admin: true, global_admin: true },
   'workspace.manageSettings': { member: false, project_admin: false, global_admin: true },
-  'workspace.members.view': { member: false, project_admin: false, global_admin: true },
-  'workspace.members.invite': { member: false, project_admin: false, global_admin: true },
+  // Not a per-workspace check like the others (there's no workspace yet) —
+  // callers check this across a user's EXISTING memberships: allowed if they
+  // hold global_admin in at least one, or have zero memberships (bootstrap).
+  'workspace.create': { member: false, project_admin: false, global_admin: true },
+  'workspace.members.view': { member: false, project_admin: true, global_admin: true },
+  'workspace.members.invite': { member: false, project_admin: true, global_admin: true },
   'workspace.members.changeRole': { member: false, project_admin: false, global_admin: true },
   'workspace.members.remove': { member: false, project_admin: false, global_admin: true },
 
