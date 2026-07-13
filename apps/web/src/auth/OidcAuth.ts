@@ -2,7 +2,7 @@ import { UserManager, WebStorageStateStore } from 'oidc-client-ts';
 import type { User } from 'oidc-client-ts';
 
 import type { AuthProvider, AuthSession, UserProfile } from './AuthProvider';
-import { COGNITO_AUTHORITY } from './AuthProvider';
+import { COGNITO_AUTHORITY, COGNITO_IDP_NAME } from './AuthProvider';
 
 /**
  * Cognito code-flow + PKCE via oidc-client-ts (plan §2).
@@ -27,6 +27,7 @@ export class OidcAuth implements AuthProvider {
       scope: 'openid email profile',
       userStore: new WebStorageStateStore({ store: window.localStorage }),
       automaticSilentRenew: true,
+      ...(COGNITO_IDP_NAME ? { extraQueryParams: { identity_provider: COGNITO_IDP_NAME } } : {}),
     });
   }
 
