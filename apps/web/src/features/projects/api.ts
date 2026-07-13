@@ -100,6 +100,10 @@ export function createSprint(
   }).then((r) => r.sprint);
 }
 
+export function deleteSprint(projectId: string, sprintId: string): Promise<void> {
+  return apiFetch(`/v1/projects/${projectId}/sprints/${sprintId}`, { method: 'DELETE' });
+}
+
 export function startSprint(projectId: string, sprintId: string): Promise<ApiSprint> {
   return apiFetch<{ sprint: ApiSprint }>(`/v1/projects/${projectId}/sprints/${sprintId}/start`, {
     method: 'POST',

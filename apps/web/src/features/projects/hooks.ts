@@ -153,6 +153,17 @@ export function useCreateProject() {
   });
 }
 
+export function useDeleteProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: pApi.deleteProject,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: projectKeys.list });
+      void qc.invalidateQueries({ queryKey: projectKeys.overview });
+    },
+  });
+}
+
 /** Board drag: optimistic column/order update, rollback on error. */
 export function useMoveBoardTask(projectId: string, sprintId?: string) {
   const qc = useQueryClient();
@@ -277,6 +288,17 @@ export function useCompleteSprint(projectId: string) {
   return useMutation({
     mutationFn: ({ sprintId, moveTo }: { sprintId: string; moveTo: 'backlog' | string }) =>
       pApi.completeSprint(projectId, sprintId, moveTo),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: projectKeys.sprints(projectId) });
+      invalidateProjectData(qc, projectId);
+    },
+  });
+}
+
+export function useDeleteSprint(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (sprintId: string) => pApi.deleteSprint(projectId, sprintId),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: projectKeys.sprints(projectId) });
       invalidateProjectData(qc, projectId);
