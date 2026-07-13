@@ -31,5 +31,7 @@ export interface AppDeps {
   isProd: boolean;
   devJwtSecret: string;
   webDistDir: string;
+  /** Workspace new Entra-authenticated users auto-join when they have no membership yet. */
+  autoProvisionWorkspaceId: string | null;
   sse: SseTimings;
 }

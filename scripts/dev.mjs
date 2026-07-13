@@ -15,6 +15,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// Load a root .env if present (e.g. COGNITO_* for testing SSO locally) —
+// tsx/node don't do this automatically. No-op if the file or the API is absent.
+const rootEnvPath = path.join(root, '.env');
+if (existsSync(rootEnvPath) && typeof process.loadEnvFile === 'function') {
+  process.loadEnvFile(rootEnvPath);
+}
+
 const DEV_DB_URL = 'postgres://postgres:postgres@localhost:5433/flowtick';
 const databaseUrl = process.env.DATABASE_URL ?? DEV_DB_URL;
 const useEmbedded = !process.env.DATABASE_URL;

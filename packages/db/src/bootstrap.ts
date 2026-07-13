@@ -62,6 +62,62 @@ export async function acceptOpenInvites(db: Db, userId: string, email: string): 
   return accepted;
 }
 
+/**
+ * Auto-provision workspace membership for a user who has none yet, using a
+ * role sourced from an external IdP claim (Entra ID via Cognito attribute
+ * mapping). No-op — and never downgrades an existing role — if the user
+ * already belongs to `workspaceId`.
+ *
+ * Fail-safe: this runs on every authenticated request (`authMiddleware`), so
+ * if `AUTO_PROVISION_WORKSPACE_ID` is misconfigured (typo, or the workspace
+ * was deleted after the env var was set), the insert below hits a foreign-key
+ * violation. Letting that propagate would 500 every request for every user —
+ * so it's caught and treated as a safe no-op instead.
+ */
+export async function autoProvisionMembership(
+  db: Db,
+  workspaceId: string,
+  userId: string,
+  role: Role,
+): Promise<boolean> {
+  const existing = await findMembership(db, workspaceId, userId);
+  if (existing) return false;
+
+  try {
+    await db.transaction(async (tx) => {
+      await tx.insert(memberships).values({ workspaceId, userId, role }).onConflictDoNothing();
+      await ensureInbox(tx, workspaceId, userId);
+    });
+  } catch (err) {
+    if (isForeignKeyViolation(err)) {
+      console.warn(
+        `[bootstrap] autoProvisionMembership: AUTO_PROVISION_WORKSPACE_ID (${workspaceId}) ` +
+          'does not reference an existing workspace (foreign-key violation); treating as a ' +
+          'no-op instead of failing the request. Check that AUTO_PROVISION_WORKSPACE_ID is ' +
+          'set correctly and the workspace has not been deleted.',
+      );
+      return false;
+    }
+    throw err;
+  }
+  return true;
+}
+
+/**
+ * Postgres 23503 = foreign_key_violation. Drizzle wraps the underlying
+ * `postgres` package's PostgresError in a `DrizzleQueryError`, preserving the
+ * original on `.cause` (same pattern as `isPgInvalidTextError` in
+ * apps/api/src/errors.ts), so walk the cause chain rather than checking only
+ * the outermost error.
+ */
+function isForeignKeyViolation(err: unknown): boolean {
+  for (let cursor = err, depth = 0; cursor && depth < 5; depth += 1) {
+    if (typeof cursor === 'object' && 'code' in cursor && cursor.code === '23503') return true;
+    cursor = (cursor as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 /** Identity lookup (global table, not tenant data). */
 export async function findUserByEmail(db: Db, email: string) {
   const rows = await db

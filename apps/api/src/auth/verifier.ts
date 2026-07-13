@@ -8,17 +8,33 @@
  */
 import { CognitoJwtVerifier } from 'aws-jwt-verify';
 import { verify as verifyJwt } from 'hono/jwt';
+import { ROLES, type Role } from '@flowtick/shared';
 import type { ApiEnv } from '../env';
 
 export interface TokenClaims {
   sub: string;
   email: string;
   name?: string;
+  /** FlowTick role sourced from an external IdP claim (Entra ID SSO). */
+  role?: Role;
 }
 
 export interface TokenVerifier {
   /** Resolve verified claims or throw (any throw => 401). */
   verify(token: string): Promise<TokenClaims>;
+}
+
+/**
+ * Extract a valid FlowTick role from a token payload's `custom:role` claim.
+ * That attribute is populated by Cognito's OIDC attribute mapping from
+ * Entra ID's `roles` claim (see docs/superpowers/specs/2026-07-13-entra-id-sso-design.md).
+ * Returns undefined (never throws) when absent or not one of the three known roles.
+ */
+export function extractRoleClaim(payload: Record<string, unknown>): Role | undefined {
+  const raw = payload['custom:role'];
+  return typeof raw === 'string' && (ROLES as readonly string[]).includes(raw)
+    ? (raw as Role)
+    : undefined;
 }
 
 export class CognitoVerifier implements TokenVerifier {
@@ -38,10 +54,12 @@ export class CognitoVerifier implements TokenVerifier {
     if (!email) {
       throw new Error('ID token is missing the email claim');
     }
+    const role = extractRoleClaim(payload as unknown as Record<string, unknown>);
     return {
       sub: payload.sub,
       email,
       ...(typeof payload.name === 'string' ? { name: payload.name } : {}),
+      ...(role ? { role } : {}),
     };
   }
 }

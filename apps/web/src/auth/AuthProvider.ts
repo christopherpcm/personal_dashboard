@@ -44,6 +44,13 @@ export const COGNITO_AUTHORITY: string | undefined = import.meta.env.VITE_COGNIT
   | string
   | undefined;
 
+/** Cognito's configured name for the Entra ID OIDC identity provider, if any.
+ *  When set, login redirects straight to Microsoft, skipping Cognito's own
+ *  IdP-choice screen (see docs/superpowers/specs/2026-07-13-entra-id-sso-design.md). */
+export const COGNITO_IDP_NAME: string | undefined = import.meta.env.VITE_COGNITO_IDP_NAME as
+  | string
+  | undefined;
+
 export function isOidcConfigured(): boolean {
   return typeof COGNITO_AUTHORITY === 'string' && COGNITO_AUTHORITY.length > 0;
 }
