@@ -10,6 +10,11 @@ import { useMemo, useState } from 'react';
 
 import { getBusy } from './api';
 
+/** Truncate a timestamp's fractional seconds to 3 digits (standard ISO 8601 ms). */
+function toMillisecondIso(iso: string): string {
+  return iso.replace(/\.(\d{3})\d*Z$/, '.$1Z');
+}
+
 export interface BusyOverlay {
   events: EventInput[];
   show: boolean;
@@ -32,8 +37,12 @@ export function useBusyOverlay(range: { from: string; to: string } | null): Busy
     () =>
       (data?.busy ?? []).map((b, i) => ({
         id: `busy-${i}-${b.start}`,
-        start: b.start,
-        end: b.end ?? undefined,
+        // Providers (e.g. Microsoft Graph) return 7-fractional-digit
+        // timestamps (.NET precision, e.g. "...14:15:00.0000000Z") that
+        // FullCalendar's own ISO parser doesn't recognize as a valid instant
+        // and silently drops. Truncate to standard 3-digit milliseconds.
+        start: toMillisecondIso(b.start),
+        end: b.end ? toMillisecondIso(b.end) : undefined,
         display: 'background',
         classNames: ['ft-busy'],
         title: b.subject ?? 'Busy',
