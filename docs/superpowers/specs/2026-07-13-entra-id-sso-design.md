@@ -61,6 +61,19 @@ from Entra security-group membership.
    - The existing invite mechanism is untouched and keeps working (e.g. for
      future multi-workspace use, or inviting someone outside the Entra
      tenant). Auto-provisioning is purely additive.
+   - **Per-workspace, not global-zero-memberships, by design.** The prose
+     above says "zero memberships" loosely, but the actual check
+     (`autoProvisionMembership` → `findMembership(db, workspaceId, userId)`)
+     only tests whether the user already has a membership in *this specific*
+     auto-provision workspace — not whether they have zero memberships
+     anywhere. For the current single-workspace launch these are equivalent,
+     so it's not a live bug. But once a second workspace exists (the invite
+     mechanism already supports this), a user who was invited only to
+     workspace B would *also* get auto-joined to auto-provision workspace A on
+     their first request, since they still have no membership in A. This is
+     an intentional simplification for the single-workspace launch; revisit
+     the check (e.g. gate on "has zero memberships in any workspace" instead)
+     if/when multi-workspace auto-provisioning is needed.
 5. **Skip Cognito's own IdP picker.** `OidcAuth.ts`'s redirect to Cognito's
    `/oauth2/authorize` gets an `identity_provider=<name>` hint added, so users
    land straight on the Microsoft login screen — they never see a Cognito
@@ -165,6 +178,19 @@ No schema migration required.
 4. App client → enable this OIDC provider as an allowed sign-in method; make
    sure `custom:role` is in the app client's **readable attributes** so it
    ends up in the ID token issued to FlowTick.
+   - **Security-critical: `custom:role` must be readable but NOT writable on
+     this app client.** Leave it out of the app client's *writable*
+     attributes list entirely. FlowTick's API trusts whatever role value is
+     in the verified Cognito ID token by design (that's the whole point of
+     federating the Entra claim through it) — it does not re-derive the role
+     from Entra on every request. If `custom:role` were writable, any
+     signed-in user could call Cognito's `UpdateUserAttributes` API directly
+     to set their own `custom:role` to `global_admin`, then obtain a fresh ID
+     token via a normal token refresh — a full privilege escalation to
+     `global_admin` that bypasses Entra's App Role assignment entirely. This
+     is a Cognito console/app-client configuration requirement, not something
+     the application code can enforce or verify — double-check it explicitly
+     when setting up the app client.
 5. Domain → set up the Cognito Hosted UI domain (needed for the OAuth
    redirect flow either way).
 6. Add the redirect URI back on the Entra app registration (step A.1): the

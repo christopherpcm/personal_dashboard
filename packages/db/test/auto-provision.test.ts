@@ -47,4 +47,16 @@ describe.skipIf(!dbUrl)('autoProvisionMembership (real Postgres)', () => {
     const membership = await findMembership(db, ws.id, admin.id);
     expect(membership?.role).toBe('global_admin'); // unchanged, NOT downgraded to 'member'
   });
+
+  it('resolves to false instead of throwing when AUTO_PROVISION_WORKSPACE_ID points at a nonexistent workspace', async () => {
+    const user = await upsertUserFromClaims(db, {
+      sub: 'dev-ap-orphaned',
+      email: 'ap-orphaned@x.dev',
+    });
+    const bogusWorkspaceId = '00000000-0000-0000-0000-000000000000';
+
+    await expect(
+      autoProvisionMembership(db, bogusWorkspaceId, user.id, 'member'),
+    ).resolves.toBe(false);
+  });
 });
