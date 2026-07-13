@@ -40,6 +40,17 @@ _Last updated: 2026-07-10 — **Waves 0–3 ALL COMPLETE and merged on `main`.**
      users to each role directly instead. **TODO: consider P1 upgrade later**
      if the team grows enough that per-person role assignment becomes a
      maintenance burden.
+   - Live end-to-end login test passed: Entra sign-in → Cognito → FlowTick, no
+     password screen. Root cause of an earlier redirect loop: the API's own
+     `.env` didn't have `COGNITO_*` set, so it was verifying real Cognito
+     tokens with the dev HS256 verifier and always 401ing — fixed by adding
+     `process.loadEnvFile()` to `scripts/dev.mjs` (Node's built-in .env
+     loader; tsx/node don't do this automatically) plus a root `.env`.
+   - Company workspace decided: `9f4fbbcf-a9b0-4c9b-b6ca-5cd83d3176e3`
+     ("PCM", created by naman@pcmtech.com). A duplicate "PCM" workspace
+     created by a second test login (aws@pcmtech.com) was deleted — expected
+     until Task 4 (auto-provisioning) lands, since every zero-membership
+     login currently creates its own workspace via the normal UI flow.
    - Using the free Cognito-provided domain prefix (`*.auth.<region>.amazoncognito.com`)
      for the Hosted UI for now, not a custom domain (no DNS/ACM cert set up
      yet). **TODO: add a custom domain later** (e.g. `login.flowtick.<company>.com`)
