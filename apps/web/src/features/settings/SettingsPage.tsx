@@ -253,6 +253,9 @@ export function SettingsPage() {
   const [dataMessage, setDataMessage] = useState<string | null>(null);
   const activeRole = workspaces.find((w) => w.id === activeWorkspaceId)?.role;
   const isAdmin = activeRole === 'global_admin';
+  // Global admins manage everything; project admins can invite + view
+  // members but not change roles or remove people.
+  const canViewMembers = activeRole === 'global_admin' || activeRole === 'project_admin';
 
   const switchWorkspace = (id: string) => {
     if (id === activeWorkspaceId) return;
@@ -307,13 +310,13 @@ export function SettingsPage() {
               </Row>
             </Section>
 
-            {isAdmin && (
+            {canViewMembers && (
               <Section icon={<Users size={15} />} title="Members">
                 <p className="-mt-1 text-xs text-faint">
                   Invite people to this workspace by email; they join on first sign-in. Add them to
                   specific projects from a project’s Members panel.
                 </p>
-                <WorkspaceMembers />
+                <WorkspaceMembers canManageRoles={isAdmin} />
               </Section>
             )}
 
