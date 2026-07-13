@@ -75,6 +75,22 @@ one of the three App Roles.** If dual-role assignment is ever needed, revisit
 with a Cognito Pre-Token-Generation Lambda to flatten/prioritize — out of scope
 for now.
 
+## Known constraint: Entra ID Free tier (discovered 2026-07-13)
+
+This tenant is on **Entra ID Free**, which does not support assigning security
+groups to app roles (Enterprise Applications → Users and groups shows: "Groups
+are not available for assignment due to your Active Directory plan level. You
+can assign individual users to the application.") — that capability requires
+Premium P1/P2 licensing.
+
+**Workaround (current plan):** assign each person to their App Role
+individually (Add assignment → Users → pick the person → Select a role). The
+`FlowTick-Members`/`FlowTick-ProjectAdmins`/`FlowTick-GlobalAdmins` security
+groups can still exist for organizational reference, just not for direct role
+assignment. This means role changes require an admin to edit the individual's
+assignment in the Enterprise Application each time (no group-add/remove
+shortcut) until/unless P1 is purchased later.
+
 ## Code changes
 
 1. `apps/api/src/auth/verifier.ts` — `TokenClaims` gains an optional `role?:
