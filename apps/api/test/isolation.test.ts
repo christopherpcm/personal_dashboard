@@ -189,7 +189,8 @@ describe.skipIf(!dbUrl)('workspace isolation (integration)', () => {
     expect(members.status).toBe(200);
     expect(members.body.members).toHaveLength(2);
 
-    // promote B to project_admin — still not enough for member management
+    // promote B to project_admin — can now view members + invite, but
+    // still cannot change roles or remove members (global_admin only).
     const bId = members.body.members.find(
       (m: { email: string }) => m.email === 'iso-b@flowtick.dev',
     ).userId;
@@ -200,10 +201,32 @@ describe.skipIf(!dbUrl)('workspace isolation (integration)', () => {
     expect(patch.status).toBe(200);
     expect(patch.body.member.role).toBe('project_admin');
 
-    const stillDenied = await api(base, tokenB, 'GET', `/v1/workspaces/${wsX}/members`, {
+    const nowAllowed = await api(base, tokenB, 'GET', `/v1/workspaces/${wsX}/members`, {
       workspaceId: wsX,
     });
-    expect(stillDenied.status).toBe(403);
+    expect(nowAllowed.status).toBe(200);
+
+    const nowAllowedInvite = await api(base, tokenB, 'POST', `/v1/workspaces/${wsX}/invites`, {
+      workspaceId: wsX,
+      body: { email: 'invited-by-project-admin@flowtick.dev' },
+    });
+    expect(nowAllowedInvite.status).toBe(201);
+
+    const stillDeniedRoleChange = await api(
+      base,
+      tokenB,
+      'PATCH',
+      `/v1/workspaces/${wsX}/members/${bId}`,
+      { workspaceId: wsX, body: { role: 'global_admin' } },
+    );
+    expect(stillDeniedRoleChange.status).toBe(403);
+
+    // project_admin cannot invite someone AS global_admin (no self-service peers)
+    const deniedGlobalAdminInvite = await api(base, tokenB, 'POST', `/v1/workspaces/${wsX}/invites`, {
+      workspaceId: wsX,
+      body: { email: 'sneaky-global-admin@flowtick.dev', role: 'global_admin' },
+    });
+    expect(deniedGlobalAdminInvite.status).toBe(403);
 
     // unknown member -> 404
     const missing = await api(base, tokenA, 'PATCH', `/v1/workspaces/${wsX}/members/dev-ghost`, {
