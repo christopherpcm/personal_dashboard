@@ -2,13 +2,36 @@ import { afterAll, describe, expect, inject, it } from 'vitest';
 import { sign } from 'hono/jwt';
 import { devSubForEmail } from '@flowtick/db';
 import { loadEnv } from '../src/env';
-import { createVerifier, DevVerifier, type TokenClaims } from '../src/auth/verifier';
+import { createVerifier, DevVerifier, extractRoleClaim, type TokenClaims } from '../src/auth/verifier';
 import { api, devLogin, startTestServer } from './helpers';
 import type { RunningServer } from '../src/server';
 
 const dbUrl = inject('dbUrl');
 
 const baseEnv = { DATABASE_URL: 'postgres://x:y@localhost:5432/z' };
+
+describe('extractRoleClaim', () => {
+  it('extracts a valid role from custom:role', () => {
+    expect(extractRoleClaim({ 'custom:role': 'project_admin' })).toBe('project_admin');
+  });
+
+  it('extracts each of the three known roles', () => {
+    expect(extractRoleClaim({ 'custom:role': 'member' })).toBe('member');
+    expect(extractRoleClaim({ 'custom:role': 'global_admin' })).toBe('global_admin');
+  });
+
+  it('returns undefined for an unrecognized role value', () => {
+    expect(extractRoleClaim({ 'custom:role': 'super-admin' })).toBeUndefined();
+  });
+
+  it('returns undefined when custom:role is absent', () => {
+    expect(extractRoleClaim({})).toBeUndefined();
+  });
+
+  it('returns undefined when custom:role is not a string', () => {
+    expect(extractRoleClaim({ 'custom:role': 123 })).toBeUndefined();
+  });
+});
 
 describe('loadEnv', () => {
   it('production without Cognito config is a hard boot failure', () => {
