@@ -62,6 +62,28 @@ export async function acceptOpenInvites(db: Db, userId: string, email: string): 
   return accepted;
 }
 
+/**
+ * Auto-provision workspace membership for a user who has none yet, using a
+ * role sourced from an external IdP claim (Entra ID via Cognito attribute
+ * mapping). No-op — and never downgrades an existing role — if the user
+ * already belongs to `workspaceId`.
+ */
+export async function autoProvisionMembership(
+  db: Db,
+  workspaceId: string,
+  userId: string,
+  role: Role,
+): Promise<boolean> {
+  const existing = await findMembership(db, workspaceId, userId);
+  if (existing) return false;
+
+  await db.transaction(async (tx) => {
+    await tx.insert(memberships).values({ workspaceId, userId, role }).onConflictDoNothing();
+    await ensureInbox(tx, workspaceId, userId);
+  });
+  return true;
+}
+
 /** Identity lookup (global table, not tenant data). */
 export async function findUserByEmail(db: Db, email: string) {
   const rows = await db
