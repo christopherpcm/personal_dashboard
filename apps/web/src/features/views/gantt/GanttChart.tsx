@@ -368,7 +368,9 @@ export function GanttChart({
                     style={{
                       left: x,
                       top: g.row * ROW_H + 6,
-                      width: Math.max(w, DAY_W - 4),
+                      minWidth: Math.max(w, DAY_W - 4),
+                      width: 'max-content',
+                      maxWidth: gridW - x,
                       height: ROW_H - 12,
                       background: `color-mix(in srgb, ${g.item.color} 22%, transparent)`,
                       borderLeft: `3px solid ${g.item.color}`,
