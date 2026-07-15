@@ -31,6 +31,10 @@ services:
       COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:-}
       COGNITO_CLIENT_ID: ${COGNITO_CLIENT_ID:-}
       COGNITO_REGION: ${COGNITO_REGION:-}
+      # pnpm's deps-status check wants a TTY to confirm reinstalling
+      # node_modules (triggered by the volume-mounted src/ dirs below);
+      # CI=true makes it run non-interactively instead of aborting.
+      CI: 'true'
     ports:
       - '8787:8080' # host 8787 -> container 8080 (8080 reserved on some Windows hosts)
     volumes:
@@ -49,10 +53,15 @@ services:
     build:
       context: .
       target: dev
-    command: ['pnpm', '--filter', 'web', 'run', 'dev', '--', '--host']
+    command: ['pnpm', '--filter', 'web', 'run', 'dev']
     environment:
       VITE_COGNITO_AUTHORITY: ${VITE_COGNITO_AUTHORITY:-}
       VITE_COGNITO_CLIENT_ID: ${VITE_COGNITO_CLIENT_ID:-}
+      VITE_COGNITO_IDP_NAME: ${VITE_COGNITO_IDP_NAME:-}
+      # api's own localhost is unrelated to this container's — reach it via
+      # Docker's internal service DNS instead (see vite.config.ts).
+      API_PROXY_TARGET: http://api:8080
+      CI: 'true'
     ports:
       - '5173:5173'
     volumes:

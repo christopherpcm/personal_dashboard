@@ -4,7 +4,7 @@
 # docker-compose with mounted sources; the runtime stage is what deploys.
 
 # --- base: node + pnpm ------------------------------------------------------
-FROM node:20-slim AS base
+FROM node:22-slim AS base
 ENV PNPM_HOME=/pnpm PATH="/pnpm:$PATH"
 RUN corepack enable
 WORKDIR /app
@@ -33,7 +33,7 @@ RUN pnpm --filter web run build \
  && pnpm --filter @flowtick/api run build
 
 # --- runtime: slim image, migrate-then-serve on boot -------------------------
-FROM node:20-slim AS runtime
+FROM node:22-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=8080 \
