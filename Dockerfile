@@ -29,6 +29,9 @@ CMD ["pnpm", "--filter", "@flowtick/api", "run", "dev"]
 # --- build: web (Vite) + api (esbuild bundle) --------------------------------
 FROM deps AS build
 COPY . .
+# pnpm's deps-status check wants a TTY to confirm reinstalling node_modules
+# (triggered by the fresh COPY . . above); CI=true runs it non-interactively.
+ENV CI=true
 RUN pnpm --filter web run build \
  && pnpm --filter @flowtick/api run build
 

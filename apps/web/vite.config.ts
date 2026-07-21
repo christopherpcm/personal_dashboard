@@ -13,11 +13,13 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    // Bind all interfaces, not just loopback — required for the Docker
-    // Compose path (docker-compose.yml) where the host reaches this
-    // container only via its mapped port, never true loopback. A no-op for
-    // local `pnpm dev` (binding 0.0.0.0 there is harmless).
-    host: true,
+    // Bind all interfaces only inside Docker Compose (API_PROXY_TARGET is
+    // set only there — see below), where the host reaches this container
+    // solely via its mapped port, never true loopback. Local `pnpm dev`
+    // stays localhost-only: browser security (crypto.subtle, needed for the
+    // Microsoft/PKCE login flow) is disabled on any non-localhost origin
+    // without HTTPS, so exposing this on the LAN wouldn't be usable anyway.
+    host: process.env.API_PROXY_TARGET ? true : undefined,
     proxy: {
       '/v1': {
         // API_PROXY_TARGET lets docker-compose point this at the separate
