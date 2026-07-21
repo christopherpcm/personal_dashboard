@@ -464,13 +464,6 @@ export function BoardTaskPanel({
             </Row>
             <Row label="Assignee">
               <div className="flex items-center gap-2">
-                <AssigneePicker
-                  members={members}
-                  assigneeId={task.assigneeId}
-                  disabled={!mayAssign}
-                  onChange={(id) => assign.mutate({ taskId, assigneeId: id })}
-                  size={22}
-                />
                 <span className="text-sm text-muted">
                   {task.assigneeId
                     ? (members.find((m) => m.userId === task.assigneeId)
@@ -478,6 +471,13 @@ export function BoardTaskPanel({
                         : 'Assigned')
                     : 'Unassigned'}
                 </span>
+                <AssigneePicker
+                  members={members}
+                  assigneeId={task.assigneeId}
+                  disabled={!mayAssign}
+                  onChange={(id) => assign.mutate({ taskId, assigneeId: id })}
+                  size={22}
+                />
               </div>
             </Row>
             <Row label="Due date">

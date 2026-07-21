@@ -14,24 +14,58 @@ export interface IdentityClaims {
   name?: string | undefined;
 }
 
+/**
+ * Postgres 23505 on users_email_unique = the concurrent-first-login race:
+ * the browser fires several requests in parallel on load, each hitting
+ * authMiddleware -> upsertUserFromClaims for the same brand-new user. Two
+ * concurrent inserts can both pass the ON CONFLICT (id) check before either
+ * commits, so the loser hits the *other* unique constraint (email) instead
+ * of the id conflict target it was meant to handle. Same cause-chain walk as
+ * isForeignKeyViolation above.
+ */
+function isEmailUniqueViolation(err: unknown): boolean {
+  for (let cursor = err, depth = 0; cursor && depth < 5; depth += 1) {
+    if (
+      typeof cursor === 'object' &&
+      'code' in cursor &&
+      cursor.code === '23505' &&
+      'constraint_name' in cursor &&
+      cursor.constraint_name === 'users_email_unique'
+    ) {
+      return true;
+    }
+    cursor = (cursor as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 /** Upsert the users row from verified token claims (login side effect #1). */
 export async function upsertUserFromClaims(db: Db, claims: IdentityClaims) {
   const email = claims.email.toLowerCase();
-  const rows = await db
-    .insert(users)
-    .values({ id: claims.sub, email, displayName: claims.name ?? null })
-    .onConflictDoUpdate({
-      target: users.id,
-      set: {
-        email,
-        ...(claims.name !== undefined ? { displayName: claims.name } : {}),
-        updatedAt: new Date(),
-      },
-    })
-    .returning();
-  const row = rows[0];
-  if (!row) throw new Error('user upsert returned no row');
-  return row;
+  try {
+    const rows = await db
+      .insert(users)
+      .values({ id: claims.sub, email, displayName: claims.name ?? null })
+      .onConflictDoUpdate({
+        target: users.id,
+        set: {
+          email,
+          ...(claims.name !== undefined ? { displayName: claims.name } : {}),
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    const row = rows[0];
+    if (!row) throw new Error('user upsert returned no row');
+    return row;
+  } catch (err) {
+    if (isEmailUniqueViolation(err)) {
+      // Lost the race — the winner's row is what we wanted to write anyway.
+      const existing = await findUserByEmail(db, email);
+      if (existing) return existing;
+    }
+    throw err;
+  }
 }
 
 /**
