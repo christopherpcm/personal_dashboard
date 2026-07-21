@@ -11,7 +11,6 @@ import type { TaskStatus } from '@flowtick/shared';
 import type { Db } from './client';
 import {
   activityLog,
-  checklistItems,
   comments,
   lists,
   memberships,
@@ -19,17 +18,19 @@ import {
   projectMembers,
   projects,
   sprints,
-  subtasks,
   taskDependencies,
   tasks,
   users,
 } from './schema';
+import { assertValidParent } from './tasks/subtaskGuards';
+import { DomainError } from './tasks/errors';
+import { OPEN_STATUSES } from './tasks/visibility';
 
 export type ProjectRow = typeof projects.$inferSelect;
 export type SprintRow = typeof sprints.$inferSelect;
-// TaskRow is exported by ./tasks (taskRepo); re-defining it here made the
-// package index re-export ambiguous.
-import type { TaskRow } from './tasks';
+// TaskRow/TaskViewEntry are exported by ./tasks (taskRepo); re-defining them
+// here made the package index re-export ambiguous.
+import type { TaskRow, TaskViewEntry } from './tasks';
 export type CommentRow = typeof comments.$inferSelect;
 export type NotificationRow = typeof notifications.$inferSelect;
 
@@ -60,6 +61,50 @@ export function projectsScope(db: Db, workspaceId: string) {
       eq(tasks.projectId, projectId),
       isNull(tasks.deletedAt),
     );
+
+  /** Closed = NOT open (done/wontdo) — the same predicate taskRepo uses. */
+  const isClosed = (row: { status: TaskRow['status'] }): boolean =>
+    !(OPEN_STATUSES as readonly string[]).includes(row.status);
+
+  /**
+   * Batch-attach single-level child tasks (subtasks) to a set of top-level
+   * rows, grouping children by parentTaskId in ONE query (mirrors
+   * taskRepo.meta — never N+1). Each row gains subtasks + count + done-count.
+   */
+  async function withSubtasks(rows: TaskRow[]): Promise<TaskViewEntry[]> {
+    const ids = rows.map((r) => r.id);
+    const children =
+      ids.length === 0
+        ? []
+        : await db
+            .select()
+            .from(tasks)
+            .where(
+              and(
+                eq(tasks.workspaceId, workspaceId),
+                inArray(tasks.parentTaskId, ids),
+                isNull(tasks.deletedAt),
+              ),
+            )
+            .orderBy(asc(tasks.sortOrder), asc(tasks.createdAt));
+    const byParent = new Map<string, TaskViewEntry[]>();
+    for (const child of children) {
+      const parentId = child.parentTaskId;
+      if (!parentId) continue;
+      const arr = byParent.get(parentId) ?? [];
+      arr.push(child);
+      byParent.set(parentId, arr);
+    }
+    return rows.map((r) => {
+      const kids = byParent.get(r.id) ?? [];
+      return {
+        ...r,
+        subtasks: kids,
+        subtaskCount: kids.length,
+        subtaskDoneCount: kids.filter(isClosed).length,
+      };
+    });
+  }
 
   return {
     workspaceId,
@@ -575,14 +620,19 @@ export function projectsScope(db: Db, workspaceId: string) {
     // Project tasks (board + backlog + timeline)
     // ------------------------------------------------------------------
     tasks: {
-      /** sprintId: string = that sprint; null = backlog; undefined = all. */
-      async forProject(projectId: string, sprintId?: string | null) {
-        return db
+      /**
+       * sprintId: string = that sprint; null = backlog; undefined = all.
+       * Only TOP-LEVEL tasks are returned (children are excluded via
+       * isNull(parentTaskId)); each row carries its subtasks + counts.
+       */
+      async forProject(projectId: string, sprintId?: string | null): Promise<TaskViewEntry[]> {
+        const rows = await db
           .select()
           .from(tasks)
           .where(
             and(
               projectTaskGuard(projectId),
+              isNull(tasks.parentTaskId),
               sprintId === undefined
                 ? undefined
                 : sprintId === null
@@ -591,30 +641,19 @@ export function projectsScope(db: Db, workspaceId: string) {
             ),
           )
           .orderBy(asc(tasks.sortOrder), asc(tasks.createdAt));
+        return withSubtasks(rows);
       },
-      async byId(projectId: string, taskId: string) {
+      /** Single task (board detail panel) enriched with its subtasks + counts. */
+      async byId(projectId: string, taskId: string): Promise<TaskViewEntry | null> {
         const rows = await db
           .select()
           .from(tasks)
           .where(and(eq(tasks.id, taskId), projectTaskGuard(projectId)))
           .limit(1);
-        return rows[0] ?? null;
-      },
-      /** Subtasks of a project task (workspace-scoped), sorted for the detail panel. */
-      async subtasksForTask(taskId: string) {
-        return db
-          .select()
-          .from(subtasks)
-          .where(and(eq(subtasks.taskId, taskId), eq(subtasks.workspaceId, workspaceId)))
-          .orderBy(asc(subtasks.sortOrder));
-      },
-      /** Checklist items of a project task (workspace-scoped), sorted for the detail panel. */
-      async checklistForTask(taskId: string) {
-        return db
-          .select()
-          .from(checklistItems)
-          .where(and(eq(checklistItems.taskId, taskId), eq(checklistItems.workspaceId, workspaceId)))
-          .orderBy(asc(checklistItems.sortOrder));
+        const row = rows[0];
+        if (!row) return null;
+        const [enriched] = await withSubtasks([row]);
+        return enriched ?? null;
       },
       /** Any (non-deleted) task in the workspace + its list owner if personal. */
       async anyByIdWithListOwner(taskId: string) {
@@ -640,14 +679,25 @@ export function projectsScope(db: Db, workspaceId: string) {
           estimatePoints?: number | null | undefined;
           dueAt?: Date | null | undefined;
           startAt?: Date | null | undefined;
+          parentTaskId?: string | null | undefined;
           sortOrder: number;
           createdBy: string;
         },
       ) {
+        if (values.parentTaskId != null) {
+          // Project tasks live with listId: null — validate the parent against
+          // that home (same workspace + same project, single-level).
+          await assertValidParent(db, values.parentTaskId, {
+            workspaceId,
+            listId: null,
+            projectId,
+          });
+        }
         const rows = await db
           .insert(tasks)
           .values({
             ...values,
+            parentTaskId: values.parentTaskId ?? null,
             // scoping + XOR home are forced here — never taken from the caller
             workspaceId,
             projectId,
@@ -678,9 +728,30 @@ export function projectsScope(db: Db, workspaceId: string) {
             | 'sprintId'
             | 'assigneeId'
             | 'completedAt'
+            | 'parentTaskId'
           >
         >,
       ) {
+        if (patch.parentTaskId !== undefined && patch.parentTaskId !== null) {
+          if (patch.parentTaskId === taskId) {
+            throw new DomainError(400, 'invalid_request', 'A task cannot be its own parent');
+          }
+          // A task that already has children cannot itself become a child.
+          const kids = await db
+            .select({ one: sql`1` })
+            .from(tasks)
+            .where(and(eq(tasks.parentTaskId, taskId), isNull(tasks.deletedAt)))
+            .limit(1);
+          if (kids[0]) {
+            throw new DomainError(400, 'invalid_request', 'A parent task cannot become a subtask');
+          }
+          // Project tasks live with listId: null.
+          await assertValidParent(db, patch.parentTaskId, {
+            workspaceId,
+            listId: null,
+            projectId,
+          });
+        }
         const rows = await db
           .update(tasks)
           .set({ ...patch, updatedAt: new Date() })

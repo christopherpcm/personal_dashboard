@@ -1,19 +1,18 @@
 /**
  * Project task-panel parity (Part 1) + /projects overview (Part 2):
  *
- *  - subtasks & checklist on a PROJECT task are gated by task visibility +
- *    `task.editInProject` (assignee | creator | lead | global_admin): an
- *    editor can CRUD; a member who is none of those gets 403; a non-member
- *    404s. Personal-task subtasks/checklist stay owner-only (privacy intact).
- *  - the single-task GET carries the subtasks/checklist arrays.
+ *  - project subtasks are ordinary tasks carrying `parentTaskId` (single-level,
+ *    same project/workspace as the parent); the projectsDb layer validates the
+ *    parent and excludes children from top-level board/backlog rows while
+ *    attaching subtaskCount/subtaskDoneCount + a subtasks array.
  *  - durationMinutes is accepted by the project-task PATCH.
  *  - GET /v1/projects/overview: per-project members + active sprint + done/
  *    total counts, with member-visibility and tenant isolation.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { createSql } from '@flowtick/db';
-import type { Sql } from '@flowtick/db';
+import { createDb, createSql, projectsScope } from '@flowtick/db';
+import type { Db, ProjectsScope, Sql } from '@flowtick/db';
 import type { RunningServer } from '../src/server';
 import { api, createWorkspaceViaApi, devLogin, startTestServer } from './helpers';
 import {
@@ -31,6 +30,8 @@ describe.skipIf(!dbUrl)('project task panel + overview (integration)', () => {
   let server: RunningServer;
   let base: string;
   let sql: Sql;
+  let db: Db;
+  let scope: ProjectsScope;
   let fx: ProjectFixture;
   let projectId: string;
 
@@ -38,6 +39,7 @@ describe.skipIf(!dbUrl)('project task panel + overview (integration)', () => {
     server = await startTestServer(dbUrl);
     base = server.url;
     sql = createSql(dbUrl);
+    db = createDb(sql);
     fx = await setupProjectFixture(base, 'pnlx');
     const project = await createProjectViaApi(base, fx.lead, fx.ws, {
       name: 'Panel project',
@@ -45,136 +47,67 @@ describe.skipIf(!dbUrl)('project task panel + overview (integration)', () => {
     });
     projectId = project.id;
     await addMemberViaApi(base, fx.lead, fx.ws, projectId, fx.member.id);
+    scope = projectsScope(db, fx.ws);
   });
+
+  /** Append a top-level project task via the repo, resolving its sort order. */
+  const makeTask = async (pid: string, values: Record<string, unknown>) =>
+    scope.tasks.create(pid, {
+      title: 'x',
+      sortOrder: await scope.tasks.nextSortOrder(pid),
+      createdBy: fx.lead.id,
+      ...values,
+    } as Parameters<ProjectsScope['tasks']['create']>[1]);
 
   afterAll(async () => {
     await server?.close();
     await sql?.end({ timeout: 5 });
   });
 
-  it('project editor (creator) can CRUD subtasks + checklist; GET carries them', async () => {
-    // member creates the task -> member is the creator -> may edit its children
-    const task = await createProjectTaskViaApi(base, fx.member, fx.ws, projectId, {
-      title: 'has children',
-    });
-
-    const sub = await api(base, fx.member.token, 'POST', `/v1/tasks/${task.id}/subtasks`, {
-      workspaceId: fx.ws,
-      body: { title: 'step 1' },
-    });
-    expect(sub.status).toBe(201);
-    const subtaskId = sub.body.subtask.id as string;
-
-    const rename = await api(
-      base,
-      fx.member.token,
-      'PATCH',
-      `/v1/tasks/${task.id}/subtasks/${subtaskId}`,
-      { workspaceId: fx.ws, body: { title: 'step one', isDone: true } },
-    );
-    expect(rename.status).toBe(200);
-    expect(rename.body.subtask.isDone).toBe(true);
-
-    const item = await api(base, fx.member.token, 'POST', `/v1/tasks/${task.id}/checklist`, {
-      workspaceId: fx.ws,
-      body: { text: 'check A' },
-    });
-    expect(item.status).toBe(201);
-    const itemId = item.body.item.id as string;
-
-    // the project single-task GET now carries both arrays
-    const detail = await api(base, fx.member.token, 'GET', `/v1/projects/${projectId}/tasks/${task.id}`, {
-      workspaceId: fx.ws,
-    });
-    expect(detail.status).toBe(200);
-    expect(detail.body.task.subtasks.map((s: { title: string }) => s.title)).toEqual(['step one']);
-    expect(detail.body.task.checklist.map((c: { text: string }) => c.text)).toEqual(['check A']);
-
-    // delete both
-    const delSub = await api(
-      base,
-      fx.member.token,
-      'DELETE',
-      `/v1/tasks/${task.id}/subtasks/${subtaskId}`,
-      { workspaceId: fx.ws },
-    );
-    expect(delSub.status).toBe(204);
-    const delItem = await api(
-      base,
-      fx.member.token,
-      'DELETE',
-      `/v1/tasks/${task.id}/checklist/${itemId}`,
-      { workspaceId: fx.ws },
-    );
-    expect(delItem.status).toBe(204);
+  it('creates a subtask on a project task via parentTaskId', async () => {
+    const parent = await makeTask(projectId, { title: 'P' });
+    const child = await makeTask(projectId, { title: 'C', parentTaskId: parent.id });
+    expect(child.parentTaskId).toBe(parent.id);
   });
 
-  it('project member who is neither assignee/creator/lead gets 403; outsider 404', async () => {
-    // lead creates -> member is not assignee/creator/lead
-    const task = await createProjectTaskViaApi(base, fx.lead, fx.ws, projectId, {
-      title: 'lead owned',
-    });
+  it('project subtask count + array show on board/backlog row data; children are not top-level rows', async () => {
+    const parent = await makeTask(projectId, { title: 'Parent with sub' });
+    const child = await makeTask(projectId, { title: 'Sub of parent', parentTaskId: parent.id });
 
-    const forbiddenSub = await api(base, fx.member.token, 'POST', `/v1/tasks/${task.id}/subtasks`, {
-      workspaceId: fx.ws,
-      body: { title: 'nope' },
-    });
-    expect(forbiddenSub.status).toBe(403);
+    const rows = await scope.tasks.forProject(projectId, null); // backlog
+    const parentRow = rows.find((t) => t.id === parent.id);
+    expect(parentRow?.subtaskCount).toBe(1);
+    expect(parentRow?.subtaskDoneCount).toBe(0);
+    expect(parentRow?.subtasks?.map((s) => s.id)).toEqual([child.id]);
+    // the child is NOT surfaced as its own top-level board/backlog row
+    expect(rows.some((t) => t.id === child.id)).toBe(false);
 
-    const forbiddenCheck = await api(base, fx.member.token, 'POST', `/v1/tasks/${task.id}/checklist`, {
-      workspaceId: fx.ws,
-      body: { text: 'nope' },
-    });
-    expect(forbiddenCheck.status).toBe(403);
-
-    // once the lead assigns the member, they may edit the children
-    await api(base, fx.lead.token, 'POST', `/v1/projects/${projectId}/tasks/${task.id}/assign`, {
-      workspaceId: fx.ws,
-      body: { assigneeId: fx.member.id },
-    });
-    const nowAllowed = await api(base, fx.member.token, 'POST', `/v1/tasks/${task.id}/subtasks`, {
-      workspaceId: fx.ws,
-      body: { title: 'now ok' },
-    });
-    expect(nowAllowed.status).toBe(201);
-
-    // outsider cannot even see the task -> 404 (indistinguishable from absent)
-    const outsider = await api(base, fx.outsider.token, 'POST', `/v1/tasks/${task.id}/subtasks`, {
-      workspaceId: fx.ws,
-      body: { title: 'smuggled' },
-    });
-    expect(outsider.status).toBe(404);
+    // byId (detail panel) carries the subtasks array too
+    const detail = await scope.tasks.byId(projectId, parent.id);
+    expect(detail?.subtasks?.map((s) => s.id)).toEqual([child.id]);
   });
 
-  it('personal-task subtasks/checklist stay owner-only (privacy unchanged)', async () => {
-    const inbox = await sql`
-      select id from lists
-      where workspace_id = ${fx.ws} and owner_user_id = ${fx.member.id} and is_inbox = true
-    `;
-    const personalTaskId = randomUUID();
-    await sql`
-      insert into tasks (id, workspace_id, list_id, title, created_by)
-      values (${personalTaskId}, ${fx.ws}, ${inbox[0]?.id}, 'private thing', ${fx.member.id})
-    `;
+  it('rejects invalid parents: missing -> 404, cross-project (same-home) + self -> 400', async () => {
+    // missing/deleted parent -> notFound (404)
+    await expect(
+      makeTask(projectId, { title: 'orphan', parentTaskId: randomUUID() }),
+    ).rejects.toMatchObject({ status: 404 });
 
-    // owner can add a subtask
-    const owner = await api(base, fx.member.token, 'POST', `/v1/tasks/${personalTaskId}/subtasks`, {
-      workspaceId: fx.ws,
-      body: { title: 'mine' },
+    // a parent that lives in a DIFFERENT project -> same-home violation (400)
+    const other = await createProjectViaApi(base, fx.lead, fx.ws, {
+      name: 'Other proj',
+      key: 'OTHP',
     });
-    expect(owner.status).toBe(201);
+    const otherParent = await makeTask(other.id, { title: 'lives elsewhere' });
+    await expect(
+      makeTask(projectId, { title: 'cross home', parentTaskId: otherParent.id }),
+    ).rejects.toMatchObject({ status: 400 });
 
-    // another workspace member (even the lead / global admin) cannot -> 404
-    const spy = await api(base, fx.lead.token, 'POST', `/v1/tasks/${personalTaskId}/subtasks`, {
-      workspaceId: fx.ws,
-      body: { title: 'sneaky' },
-    });
-    expect(spy.status).toBe(404);
-    const adminSpy = await api(base, fx.admin.token, 'POST', `/v1/tasks/${personalTaskId}/checklist`, {
-      workspaceId: fx.ws,
-      body: { text: 'sneaky' },
-    });
-    expect(adminSpy.status).toBe(404);
+    // a task cannot become its own parent (update guard) -> 400
+    const t = await makeTask(projectId, { title: 'self ref' });
+    await expect(
+      scope.tasks.update(projectId, t.id, { parentTaskId: t.id }),
+    ).rejects.toMatchObject({ status: 400 });
   });
 
   it('project-task PATCH accepts durationMinutes', async () => {
