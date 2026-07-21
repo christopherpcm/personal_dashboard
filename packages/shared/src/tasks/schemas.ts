@@ -27,6 +27,8 @@ export const createTaskInput = z
     /** Home: personal list XOR project. Neither -> the caller's Inbox. */
     listId: z.uuid().optional(),
     projectId: z.uuid().optional(),
+    /** Promote this task to a subtask of another task in the same home (single-level). */
+    parentTaskId: z.uuid().optional(),
     descriptionMd: z.string().max(20_000).optional(),
     priority: taskPrioritySchema.optional(),
     dueAt: isoDateTime.optional(),
@@ -61,6 +63,8 @@ export const updateTaskInput = z
     repeatFrom: repeatFromSchema.optional(),
     /** Move to another personal list owned by the caller. */
     listId: z.uuid().optional(),
+    /** Re-parent (null detaches to top-level). Parent must share this task's home. */
+    parentTaskId: z.uuid().nullable().optional(),
     /** Replace the full tag set (owner-scoped tags only). */
     tagIds: z.array(z.uuid()).max(50).optional(),
     /** Wave 3: expected duration for auto-scheduling (minutes 1–1440; null = unsized). */
