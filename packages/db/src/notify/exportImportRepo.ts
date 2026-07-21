@@ -1,6 +1,7 @@
 /**
  * Export / import of the caller's visible PERSONAL data (plan.md §6.9):
- * lists, tasks (incl. subtasks/checklists/tags), tags, habits.
+ * lists, tasks (incl. tags), tags, habits. Subtasks are ordinary tasks now —
+ * they round-trip as tasks carrying `parentTaskId`, re-linked via an id map.
  *
  * Export is owner-scoped by construction; import writes only into the
  * caller's own workspace/lists (scoping columns forced, never from payload).
@@ -14,7 +15,7 @@ import {
   type ImportTask,
 } from '@flowtick/shared';
 import type { Db } from '../client';
-import { checklistItems, habits, lists, subtasks, tags, taskTags, tasks } from '../schema';
+import { habits, lists, tags, taskTags, tasks } from '../schema';
 
 export interface ImportSummary {
   lists: number;
@@ -71,22 +72,10 @@ export function exportImportRepo(db: Db, workspaceId: string, userId: string) {
               .orderBy(asc(tasks.sortOrder), asc(tasks.createdAt));
 
       const taskIds = myTasks.map((t) => t.id);
-      const [allSubtasks, allChecklist, allTaskTags] =
+      const allTaskTags =
         taskIds.length === 0
-          ? [[], [], []]
-          : await Promise.all([
-              db
-                .select()
-                .from(subtasks)
-                .where(inArray(subtasks.taskId, taskIds))
-                .orderBy(asc(subtasks.sortOrder)),
-              db
-                .select()
-                .from(checklistItems)
-                .where(inArray(checklistItems.taskId, taskIds))
-                .orderBy(asc(checklistItems.sortOrder)),
-              db.select().from(taskTags).where(inArray(taskTags.taskId, taskIds)),
-            ]);
+          ? []
+          : await db.select().from(taskTags).where(inArray(taskTags.taskId, taskIds));
 
       const tagNameById = new Map(myTags.map((t) => [t.id, t.name]));
 
@@ -107,6 +96,7 @@ export function exportImportRepo(db: Db, workspaceId: string, userId: string) {
           icon: h.icon,
         })),
         tasks: myTasks.map((t) => ({
+          id: t.id,
           title: t.title,
           descriptionMd: t.descriptionMd,
           status: t.status,
@@ -116,18 +106,14 @@ export function exportImportRepo(db: Db, workspaceId: string, userId: string) {
           isAllDay: t.isAllDay,
           isFloating: t.isFloating,
           listName: listNameById.get(t.listId ?? '') ?? 'Inbox',
+          // Subtasks are ordinary tasks — carry the parent link so import can re-wire it.
+          parentTaskId: t.parentTaskId,
           sortOrder: t.sortOrder,
           tags: allTaskTags
             .filter((tt) => tt.taskId === t.id)
             .map((tt) => tagNameById.get(tt.tagId))
             .filter((name): name is string => !!name)
             .sort(),
-          subtasks: allSubtasks
-            .filter((s) => s.taskId === t.id)
-            .map((s) => ({ title: s.title, isDone: s.isDone, sortOrder: s.sortOrder })),
-          checklist: allChecklist
-            .filter((c) => c.taskId === t.id)
-            .map((c) => ({ text: c.text, isDone: c.isDone, sortOrder: c.sortOrder })),
         })),
       };
     },
@@ -215,17 +201,25 @@ export function exportImportRepo(db: Db, workspaceId: string, userId: string) {
           summary.habits += 1;
         }
 
-        // --- tasks (+ satellites) -------------------------------------------
+        // --- tasks (+ tags) -------------------------------------------------
+        // Tasks get fresh ids, so parent links can't be set inline. Pass 1:
+        // insert every task with parentTaskId left null, recording an
+        // exported-id -> new-id map. Pass 2: re-wire each child's parentTaskId
+        // from the map (children are ordinary tasks now).
         const fallbackListId = inbox?.id ?? listIdByName.values().next().value;
         if ((data.tasks ?? []).length > 0 && !fallbackListId) {
           throw new Error('import: no target list available (missing Inbox)');
         }
         let sortCursor = 0;
+        const idMap = new Map<string, string>(); // exported id -> new id
+        const childLinks: Array<{ newId: string; oldParentId: string }> = [];
         for (const t of data.tasks ?? []) {
           const target = (t.listName && listIdByName.get(t.listName)) || fallbackListId;
           const task = await insertImportedTask(tx, workspaceId, userId, target as string, t, {
             fallbackSort: (sortCursor += 1),
           });
+          if (t.id) idMap.set(t.id, task.id);
+          if (t.parentTaskId) childLinks.push({ newId: task.id, oldParentId: t.parentTaskId });
           const tagIds = (t.tags ?? [])
             .map((name) => tagIdByName.get(name))
             .filter((id): id is string => !!id);
@@ -236,6 +230,16 @@ export function exportImportRepo(db: Db, workspaceId: string, userId: string) {
               .onConflictDoNothing();
           }
           summary.tasks += 1;
+        }
+
+        // Pass 2: re-link children to their (freshly inserted) parents.
+        for (const { newId, oldParentId } of childLinks) {
+          const mappedParent = idMap.get(oldParentId);
+          if (!mappedParent) continue; // parent wasn't part of this import set
+          await tx
+            .update(tasks)
+            .set({ parentTaskId: mappedParent, updatedAt: new Date() })
+            .where(and(eq(tasks.id, newId), eq(tasks.workspaceId, workspaceId)));
         }
 
         return summary;
@@ -277,24 +281,6 @@ async function insertImportedTask(
     .returning();
   const task = rows[0];
   if (!task) throw new Error('task insert returned no row');
-
-  const subs = (t.subtasks ?? []).map((s, i) => ({
-    taskId: task.id,
-    workspaceId,
-    title: s.title,
-    isDone: s.isDone ?? false,
-    sortOrder: s.sortOrder ?? i + 1,
-  }));
-  if (subs.length > 0) await tx.insert(subtasks).values(subs);
-
-  const checks = (t.checklist ?? []).map((c, i) => ({
-    taskId: task.id,
-    workspaceId,
-    text: c.text,
-    isDone: c.isDone ?? false,
-    sortOrder: c.sortOrder ?? i + 1,
-  }));
-  if (checks.length > 0) await tx.insert(checklistItems).values(checks);
-
+  // parentTaskId is intentionally left null here; re-linked in importData pass 2.
   return task;
 }
