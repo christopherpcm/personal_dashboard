@@ -4,7 +4,7 @@
  * assignee + estimate-points editing. Row actions are gated per-task by
  * canEditTask / canAssign / canManageSprint (backend is authoritative).
  */
-import { CornerDownLeft, Plus } from 'lucide-react';
+import { ChevronDown, ChevronRight, CornerDownLeft, ListTree, Plus } from 'lucide-react';
 import { useState } from 'react';
 
 import { ApiError } from '../../../lib/api/client';
@@ -67,6 +67,9 @@ function BacklogRow({
   sprints,
   perm,
   onOpen,
+  depth = 0,
+  expanded = false,
+  onToggleExpand,
 }: {
   projectId: string;
   task: ProjectTask;
@@ -74,18 +77,49 @@ function BacklogRow({
   sprints: ApiSprint[];
   perm: ProjectPermCtx & { userId?: string };
   onOpen: (id: string) => void;
+  /** Indent depth (child rows render at depth 1). */
+  depth?: number;
+  /** Whether this parent's subtasks are currently revealed. */
+  expanded?: boolean;
+  /** Toggles the parent's subtask reveal; absent = no caret. */
+  onToggleExpand?: () => void;
 }) {
   const assign = useAssignProjectTask(projectId);
   const update = useUpdateProjectTask(projectId);
+  const subtaskCount = task.subtaskCount ?? 0;
+  const subtaskDoneCount = task.subtaskDoneCount ?? 0;
+  const showCaret = subtaskCount > 0 && !!onToggleExpand;
 
   return (
-    <div className="group flex h-10 items-center gap-3 rounded px-2.5 hover:bg-surface-hover">
+    <div
+      className="group flex h-10 items-center gap-3 rounded px-2.5 hover:bg-surface-hover"
+      style={{ marginLeft: depth ? depth * 16 : undefined }}
+    >
+      {showCaret && (
+        <button
+          aria-label={expanded ? 'Collapse subtasks' : 'Expand subtasks'}
+          aria-expanded={expanded}
+          onClick={onToggleExpand}
+          className="flex h-4 w-4 shrink-0 items-center justify-center text-muted hover:text-text"
+        >
+          {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        </button>
+      )}
       <PriorityRing priority={task.priority} />
       <button
         onClick={() => onOpen(task.id)}
-        className="min-w-0 flex-1 truncate text-left text-[14px] text-text"
+        className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[14px] text-text"
       >
-        {task.title}
+        <span className="min-w-0 truncate">{task.title}</span>
+        {subtaskCount > 0 && (
+          <span
+            title={`${subtaskDoneCount}/${subtaskCount} subtasks`}
+            className="flex shrink-0 items-center gap-0.5 rounded-sm bg-surface-hover px-1 text-[11px] text-muted"
+          >
+            <ListTree size={11} />
+            {subtaskDoneCount}/{subtaskCount}
+          </span>
+        )}
       </button>
       <div className="flex shrink-0 items-center gap-2 opacity-80 group-hover:opacity-100">
         {canManageSprint(perm) && (
@@ -144,6 +178,16 @@ export function Backlog({
   const [title, setTitle] = useState('');
   const [error, setError] = useState<string | null>(null);
   const mayCreate = canCreateTask(perm);
+
+  // Per-parent subtask reveal. Default expanded → track the collapsed set.
+  const [collapsedSubtasks, setCollapsedSubtasks] = useState<Set<string>>(() => new Set());
+  const toggleSubtasks = (id: string) =>
+    setCollapsedSubtasks((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const submit = () => {
     const t = title.trim();
@@ -204,17 +248,36 @@ export function Backlog({
             No backlog tasks. {mayCreate ? 'Add one above.' : ''}
           </div>
         ) : (
-          sorted.map((task) => (
-            <BacklogRow
-              key={task.id}
-              projectId={projectId}
-              task={task}
-              members={members}
-              sprints={sprints}
-              perm={perm}
-              onOpen={onOpenTask}
-            />
-          ))
+          sorted.map((task) => {
+            const expanded = !collapsedSubtasks.has(task.id);
+            const children = expanded ? (task.subtasks ?? []) : [];
+            return (
+              <div key={task.id}>
+                <BacklogRow
+                  projectId={projectId}
+                  task={task}
+                  members={members}
+                  sprints={sprints}
+                  perm={perm}
+                  onOpen={onOpenTask}
+                  expanded={expanded}
+                  onToggleExpand={() => toggleSubtasks(task.id)}
+                />
+                {children.map((child) => (
+                  <BacklogRow
+                    key={child.id}
+                    projectId={projectId}
+                    task={child}
+                    members={members}
+                    sprints={sprints}
+                    perm={perm}
+                    onOpen={onOpenTask}
+                    depth={1}
+                  />
+                ))}
+              </div>
+            );
+          })
         )}
       </div>
     </div>

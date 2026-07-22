@@ -9,6 +9,7 @@ import {
 import { SortableContext, arrayMove, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { format } from 'date-fns';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useState } from 'react';
 
 import { usePostponeTasks, useReorderTask } from '../../data/hooks';
 import type { List, Project, Task } from '../../data/types';
@@ -46,6 +47,20 @@ export function TaskGroup({
   const toggleGroup = useUiStore((s) => s.toggleGroup);
   const postpone = usePostponeTasks();
   const reorder = useReorderTask();
+
+  // Per-parent subtask reveal. Default expanded → we track the collapsed set.
+  const [collapsedSubtasks, setCollapsedSubtasks] = useState<Set<string>>(() => new Set());
+  const toggleSubtasks = (id: string) =>
+    setCollapsedSubtasks((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  // Title lookup so a standalone child row (its own due date landed it here)
+  // can show a "↳ parent" tag when the parent is loaded in this same group.
+  const titleById = new Map(group.tasks.map((t) => [t.id, t.title]));
 
   // Require a small drag distance so plain clicks still select the task.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -104,19 +119,41 @@ export function TaskGroup({
             strategy={verticalListSortingStrategy}
           >
             <div>
-              {group.tasks.map((t, i) => (
-                <div key={t.occurrenceDate ? `${t.id}:${t.occurrenceDate}` : t.id}>
-                  <TaskRow
-                    task={t}
-                    lists={lists}
-                    projects={projects}
-                    viewId={viewId}
-                    sortable={!!group.sortable}
-                    trashMode={!!group.trashMode}
-                  />
-                  {i < group.tasks.length - 1 && <div className="ml-10 border-t border-border/60" />}
-                </div>
-              ))}
+              {group.tasks.map((t, i) => {
+                const expanded = !collapsedSubtasks.has(t.id);
+                const children = expanded ? (t.subtasks ?? []) : [];
+                const parentTitle =
+                  t.parentTaskId != null ? (titleById.get(t.parentTaskId) ?? null) : null;
+                return (
+                  <div key={t.occurrenceDate ? `${t.id}:${t.occurrenceDate}` : t.id}>
+                    <TaskRow
+                      task={t}
+                      lists={lists}
+                      projects={projects}
+                      viewId={viewId}
+                      sortable={!!group.sortable}
+                      trashMode={!!group.trashMode}
+                      expanded={expanded}
+                      onToggleExpand={() => toggleSubtasks(t.id)}
+                      parentTitle={parentTitle}
+                    />
+                    {children.map((child) => (
+                      <TaskRow
+                        key={child.id}
+                        task={child}
+                        lists={lists}
+                        projects={projects}
+                        viewId={viewId}
+                        depth={1}
+                        trashMode={!!group.trashMode}
+                      />
+                    ))}
+                    {i < group.tasks.length - 1 && (
+                      <div className="ml-10 border-t border-border/60" />
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </SortableContext>
         </DndContext>
