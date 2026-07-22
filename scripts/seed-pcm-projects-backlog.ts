@@ -285,7 +285,7 @@ function spreadPlaceholderDates(list: RawTask[]): (string | null)[] {
   let cursor = 0;
   return list.map((t) => {
     if (t.due) return t.due;
-    let dayOffset = Math.round(cursor * step);
+    const dayOffset = Math.round(cursor * step);
     cursor += 1;
     let d = new Date(rangeStart + dayOffset * dayMs);
     // nudge weekends to the following Monday

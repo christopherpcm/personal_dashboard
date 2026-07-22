@@ -17,19 +17,18 @@
  * planned) and spreads `taskCount` tasks (default 25) across them + a
  * backlog bucket, cycling through every status (open/in_progress/review/
  * done/wontdo) and priority (none/low/med/high), mixing in due dates,
- * assignees (existing project members, round-robin), and a checklist +
- * subtask on one task each, so the demo shows off every task feature.
+ * assignees (existing project members, round-robin), and a few subtasks
+ * (child tasks via parentTaskId) on the first task, so the demo shows off
+ * every task feature.
  */
 import { createDb, createSql } from '../packages/db/src/client';
 import {
-  checklistItems,
   projectMembers,
   projects,
   sprints,
-  subtasks,
   tasks,
 } from '../packages/db/src/schema';
-import { and, eq, isNull, or, ilike } from 'drizzle-orm';
+import { and, eq, isNull, ilike } from 'drizzle-orm';
 
 const DATABASE_URL =
   process.env.DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5433/flowtick';
@@ -155,24 +154,47 @@ async function main() {
     const inserted = await db.insert(tasks).values(rowsToInsert).returning({ id: tasks.id });
     console.log(`[demo] created ${inserted.length} tasks across ${createdSprints.length} sprint(s) + backlog`);
 
-    // one checklist + one set of subtasks, on the first two tasks, for
-    // feature variety
+    // A few subtasks on the first task, for feature variety. Subtasks are now
+    // just tasks with parentTaskId set (same project/sprint as the parent).
     const first = inserted[0];
-    const second = inserted[1];
     if (first) {
-      await db.insert(checklistItems).values([
-        { taskId: first.id, workspaceId: project.workspaceId, text: 'Draft the approach', sortOrder: 1, isDone: true },
-        { taskId: first.id, workspaceId: project.workspaceId, text: 'Get a second pair of eyes', sortOrder: 2 },
-        { taskId: first.id, workspaceId: project.workspaceId, text: 'Ship it', sortOrder: 3 },
+      await db.insert(tasks).values([
+        {
+          workspaceId: project.workspaceId,
+          projectId: project.id,
+          parentTaskId: first.id,
+          title: 'Draft the approach',
+          status: 'done',
+          priority: 'med',
+          assigneeId: pick(0),
+          sortOrder: 1,
+          createdBy: assigneeIds[0] as string,
+          completedAt: new Date(now.getTime() - 3600_000),
+        },
+        {
+          workspaceId: project.workspaceId,
+          projectId: project.id,
+          parentTaskId: first.id,
+          title: 'Get a second pair of eyes',
+          status: 'open',
+          priority: 'low',
+          assigneeId: pick(1),
+          sortOrder: 2,
+          createdBy: assigneeIds[0] as string,
+        },
+        {
+          workspaceId: project.workspaceId,
+          projectId: project.id,
+          parentTaskId: first.id,
+          title: 'Ship it',
+          status: 'open',
+          priority: 'high',
+          assigneeId: pick(2),
+          sortOrder: 3,
+          createdBy: assigneeIds[0] as string,
+        },
       ]);
-      console.log('[demo] added a checklist to one task');
-    }
-    if (second) {
-      await db.insert(subtasks).values([
-        { taskId: second.id, workspaceId: project.workspaceId, title: 'Part 1', sortOrder: 1, isDone: true },
-        { taskId: second.id, workspaceId: project.workspaceId, title: 'Part 2', sortOrder: 2 },
-      ]);
-      console.log('[demo] added subtasks to another task');
+      console.log('[demo] added 3 subtasks to the first task');
     }
 
     console.log('[demo] done.');
