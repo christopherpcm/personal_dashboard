@@ -125,6 +125,8 @@ export const createProjectTaskInput = z.object({
   descriptionMd: z.string().max(20000).optional(),
   priority: taskPrioritySchema.optional(),
   status: taskStatusSchema.optional(),
+  /** Promote this task to a subtask of another task in the same project (single-level). */
+  parentTaskId: z.uuid().optional(),
   sprintId: z.uuid().nullable().optional(),
   assigneeId: z.string().min(1).nullable().optional(),
   estimatePoints: z.number().min(0).max(1000).nullable().optional(),
@@ -138,6 +140,8 @@ export const updateProjectTaskInput = z.object({
   descriptionMd: z.string().max(20000).nullable().optional(),
   priority: taskPrioritySchema.optional(),
   status: taskStatusSchema.optional(),
+  /** Re-parent (null detaches to top-level). Parent must share this task's project. */
+  parentTaskId: z.uuid().nullable().optional(),
   estimatePoints: z.number().min(0).max(1000).nullable().optional(),
   /** Estimated duration in minutes (null = unsized). Additive parity with personal tasks. */
   durationMinutes: z.number().int().min(0).max(100000).nullable().optional(),

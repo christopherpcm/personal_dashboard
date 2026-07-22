@@ -119,40 +119,6 @@ export type ReorderInput = z.infer<typeof reorderInput>;
 export const occurrenceDateParam = isoDate;
 
 // ---------------------------------------------------------------------------
-// Subtasks & checklist items
-// ---------------------------------------------------------------------------
-
-export const createSubtaskInput = z.object({
-  title: z.string().trim().min(1).max(500),
-  parentSubtaskId: z.uuid().optional(),
-});
-export type CreateSubtaskInput = z.infer<typeof createSubtaskInput>;
-
-export const updateSubtaskInput = z
-  .object({
-    title: z.string().trim().min(1).max(500).optional(),
-    isDone: z.boolean().optional(),
-    parentSubtaskId: z.uuid().nullable().optional(),
-    sortOrder: z.number().finite().optional(),
-  })
-  .refine((v) => Object.keys(v).length > 0, { message: 'Empty patch' });
-export type UpdateSubtaskInput = z.infer<typeof updateSubtaskInput>;
-
-export const createChecklistItemInput = z.object({
-  text: z.string().trim().min(1).max(500),
-});
-export type CreateChecklistItemInput = z.infer<typeof createChecklistItemInput>;
-
-export const updateChecklistItemInput = z
-  .object({
-    text: z.string().trim().min(1).max(500).optional(),
-    isDone: z.boolean().optional(),
-    sortOrder: z.number().finite().optional(),
-  })
-  .refine((v) => Object.keys(v).length > 0, { message: 'Empty patch' });
-export type UpdateChecklistItemInput = z.infer<typeof updateChecklistItemInput>;
-
-// ---------------------------------------------------------------------------
 // Lists / folders / tags / filters (owner-scoped CRUD)
 // ---------------------------------------------------------------------------
 
