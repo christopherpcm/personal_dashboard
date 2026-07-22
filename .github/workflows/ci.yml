@@ -9,12 +9,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # No `version:` here — action-setup reads the pnpm version from
+      # package.json's `packageManager` field (pnpm@11.12.0). Pinning it here
+      # too causes ERR_PNPM_BAD_PM_VERSION on mismatch.
       - uses: pnpm/action-setup@v4
-        with:
-          version: 9
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # pnpm 11.x uses node:sqlite → requires Node >= 22.13 (see package.json engines).
+          node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
