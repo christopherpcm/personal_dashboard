@@ -16,8 +16,9 @@ import {
 const MATRIX: Record<PermissionAction, Record<Role, boolean | ResourceContext>> = {
   'workspace.view': { member: true, project_admin: true, global_admin: true },
   'workspace.manageSettings': { member: false, project_admin: false, global_admin: true },
-  'workspace.members.view': { member: false, project_admin: false, global_admin: true },
-  'workspace.members.invite': { member: false, project_admin: false, global_admin: true },
+  'workspace.create': { member: false, project_admin: false, global_admin: true },
+  'workspace.members.view': { member: false, project_admin: true, global_admin: true },
+  'workspace.members.invite': { member: false, project_admin: true, global_admin: true },
   'workspace.members.changeRole': { member: false, project_admin: false, global_admin: true },
   'workspace.members.remove': { member: false, project_admin: false, global_admin: true },
 

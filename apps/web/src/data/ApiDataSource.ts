@@ -1,21 +1,17 @@
 import { ApiError, apiFetch } from '../lib/api/client';
 import type {
-  ChecklistPatch,
   CreateTaskInput,
   ListPatch,
-  SubtaskPatch,
   TagPatch,
   TaskDataSource,
   UpdateTaskPatch,
 } from './TaskDataSource';
 import type {
-  ChecklistItem,
   Filter,
   FilterRules,
   Folder,
   List,
   SidebarCounts,
-  Subtask,
   Tag,
   Task,
   TaskView,
@@ -32,21 +28,6 @@ const browserTz = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone
 // ---------------------------------------------------------------------------
 // Wire types (what the API actually returns) + mappers
 // ---------------------------------------------------------------------------
-
-interface WireSubtask {
-  id: string;
-  title: string;
-  isDone: boolean;
-  parentSubtaskId: string | null;
-  sortOrder: number;
-}
-
-interface WireChecklistItem {
-  id: string;
-  text: string;
-  isDone: boolean;
-  sortOrder: number;
-}
 
 interface WireTask {
   id: string;
@@ -65,8 +46,10 @@ interface WireTask {
   repeatFrom: 'due' | 'completion';
   occurrenceDate?: string;
   tagIds?: string[];
-  subtasks?: WireSubtask[];
-  checklist?: WireChecklistItem[];
+  parentTaskId?: string | null;
+  subtaskCount?: number;
+  subtaskDoneCount?: number;
+  subtasks?: WireTask[];
   sortOrder: number;
   completedAt: string | null;
   deletedAt: string | null;
@@ -104,20 +87,6 @@ interface WireFilter {
 
 const opt = <T>(v: T | null | undefined): T | undefined => (v === null ? undefined : v);
 
-function mapSubtask(w: WireSubtask): Subtask {
-  return {
-    id: w.id,
-    title: w.title,
-    isDone: w.isDone,
-    parentSubtaskId: opt(w.parentSubtaskId),
-    sortOrder: w.sortOrder,
-  };
-}
-
-function mapChecklistItem(w: WireChecklistItem): ChecklistItem {
-  return { id: w.id, text: w.text, isDone: w.isDone, sortOrder: w.sortOrder };
-}
-
 function mapTask(w: WireTask): Task {
   return {
     id: w.id,
@@ -136,8 +105,10 @@ function mapTask(w: WireTask): Task {
     repeatFrom: w.repeatFrom,
     occurrenceDate: w.occurrenceDate,
     tagIds: w.tagIds ?? [],
-    subtasks: (w.subtasks ?? []).map(mapSubtask),
-    checklist: (w.checklist ?? []).map(mapChecklistItem),
+    parentTaskId: opt(w.parentTaskId),
+    subtaskCount: w.subtaskCount,
+    subtaskDoneCount: w.subtaskDoneCount,
+    subtasks: w.subtasks ? w.subtasks.map(mapTask) : undefined,
     sortOrder: w.sortOrder,
     completedAt: opt(w.completedAt),
     deletedAt: opt(w.deletedAt),
@@ -280,54 +251,6 @@ export class ApiDataSource implements TaskDataSource {
       body: compact(ref),
     });
     return mapTask(res.task);
-  }
-
-  // -- Subtasks ---------------------------------------------------------------
-
-  async createSubtask(taskId: string, title: string, parentSubtaskId?: string): Promise<Subtask> {
-    const res = await apiFetch<{ subtask: WireSubtask }>(`/v1/tasks/${taskId}/subtasks`, {
-      method: 'POST',
-      body: compact({ title, parentSubtaskId }),
-    });
-    return mapSubtask(res.subtask);
-  }
-
-  async updateSubtask(taskId: string, subtaskId: string, patch: SubtaskPatch): Promise<Subtask> {
-    const res = await apiFetch<{ subtask: WireSubtask }>(
-      `/v1/tasks/${taskId}/subtasks/${subtaskId}`,
-      { method: 'PATCH', body: compact(patch) },
-    );
-    return mapSubtask(res.subtask);
-  }
-
-  async deleteSubtask(taskId: string, subtaskId: string): Promise<void> {
-    await apiFetch(`/v1/tasks/${taskId}/subtasks/${subtaskId}`, { method: 'DELETE' });
-  }
-
-  // -- Checklist ---------------------------------------------------------------
-
-  async createChecklistItem(taskId: string, text: string): Promise<ChecklistItem> {
-    const res = await apiFetch<{ item: WireChecklistItem }>(`/v1/tasks/${taskId}/checklist`, {
-      method: 'POST',
-      body: { text },
-    });
-    return mapChecklistItem(res.item);
-  }
-
-  async updateChecklistItem(
-    taskId: string,
-    itemId: string,
-    patch: ChecklistPatch,
-  ): Promise<ChecklistItem> {
-    const res = await apiFetch<{ item: WireChecklistItem }>(
-      `/v1/tasks/${taskId}/checklist/${itemId}`,
-      { method: 'PATCH', body: compact(patch) },
-    );
-    return mapChecklistItem(res.item);
-  }
-
-  async deleteChecklistItem(taskId: string, itemId: string): Promise<void> {
-    await apiFetch(`/v1/tasks/${taskId}/checklist/${itemId}`, { method: 'DELETE' });
   }
 
   // -- Lists -------------------------------------------------------------------

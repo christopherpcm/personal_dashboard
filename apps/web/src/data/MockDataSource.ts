@@ -1,23 +1,19 @@
 import { addDays, endOfDay, isBefore, isSameDay, startOfDay, subDays } from 'date-fns';
 
 import type {
-  ChecklistPatch,
   CreateTaskInput,
   ListPatch,
-  SubtaskPatch,
   TagPatch,
   TaskDataSource,
   UpdateTaskPatch,
 } from './TaskDataSource';
 import type {
-  ChecklistItem,
   Filter,
   FilterRules,
   Folder,
   List,
   Project,
   SidebarCounts,
-  Subtask,
   Tag,
   Task,
   TaskView,
@@ -61,8 +57,6 @@ function seedTask(partial: Partial<Task> & Pick<Task, 'title'>): Task {
     isAllDay: false,
     listId: partial.projectId ? undefined : 'inbox',
     tagIds: [],
-    subtasks: [],
-    checklist: [],
     sortOrder: seq,
     createdAt: daysAgo(30),
     ...partial,
@@ -77,15 +71,26 @@ const TASKS: Task[] = [
   seedTask({ title: 'Security scan', dueAt: daysAgo(63), priority: 'med', createdAt: daysAgo(63) }),
   seedTask({ title: 'Need to finish SQM REPORT NO DELAYS', dueAt: daysAgo(60), priority: 'high', createdAt: daysAgo(61) }),
   seedTask({
+    id: 'parent-db-schema',
     title: 'Understand Complete DB Schema',
     dueAt: daysAgo(49),
     priority: 'low',
     createdAt: daysAgo(50),
     descriptionMd: 'Walk the ERD, note FKs and indexes for the report tables.',
-    subtasks: [
-      { id: 's-1', title: 'Export current ERD', isDone: true, sortOrder: 1 },
-      { id: 's-2', title: 'Annotate tenant-scoped tables', isDone: false, sortOrder: 2 },
-    ],
+    subtaskCount: 2,
+    subtaskDoneCount: 1,
+  }),
+  seedTask({
+    title: 'Export current ERD',
+    parentTaskId: 'parent-db-schema',
+    status: 'done',
+    completedAt: daysAgo(49),
+    createdAt: daysAgo(50),
+  }),
+  seedTask({
+    title: 'Annotate tenant-scoped tables',
+    parentTaskId: 'parent-db-schema',
+    createdAt: daysAgo(50),
   }),
   seedTask({ title: 'Modify Evapuration Model to handle to use WeatherAPI genrated Data', dueAt: daysAgo(49), createdAt: daysAgo(50) }),
 
@@ -224,7 +229,16 @@ export class MockDataSource implements TaskDataSource {
   async getTask(id: string): Promise<Task | undefined> {
     await delay(20);
     const t = TASKS.find((x) => x.id === id);
-    return t ? { ...t } : undefined;
+    if (!t) return undefined;
+    // Assemble child tasks (single level) so the detail panel's Subtasks
+    // section is populated the same way the real API provides it.
+    const subtasks = TASKS.filter((x) => x.parentTaskId === id && !x.deletedAt).map((x) => ({
+      ...x,
+    }));
+    const subtaskDoneCount = subtasks.filter(
+      (x) => x.status === 'done' || x.status === 'wontdo',
+    ).length;
+    return { ...t, subtasks, subtaskCount: subtasks.length, subtaskDoneCount };
   }
 
   async createTask(input: CreateTaskInput): Promise<Task> {
@@ -239,6 +253,7 @@ export class MockDataSource implements TaskDataSource {
       tagIds: input.tagIds ?? [],
       descriptionMd: input.descriptionMd ?? '',
       durationMinutes: input.durationMinutes,
+      parentTaskId: input.parentTaskId ?? null,
       createdAt: iso(new Date()),
     });
     TASKS.unshift(task);
@@ -316,80 +331,6 @@ export class MockDataSource implements TaskDataSource {
     else if (above !== null) t.sortOrder = above + 1;
     else if (below !== null) t.sortOrder = below - 1;
     return { ...t };
-  }
-
-  // -- Subtasks ---------------------------------------------------------------
-
-  async createSubtask(taskId: string, title: string, parentSubtaskId?: string): Promise<Subtask> {
-    await delay(30);
-    const t = mustTask(taskId);
-    const sub: Subtask = {
-      id: nid(),
-      title,
-      isDone: false,
-      parentSubtaskId,
-      sortOrder: t.subtasks.length + 1,
-    };
-    t.subtasks.push(sub);
-    return { ...sub };
-  }
-
-  async updateSubtask(taskId: string, subtaskId: string, patch: SubtaskPatch): Promise<Subtask> {
-    await delay(30);
-    const t = mustTask(taskId);
-    const sub = t.subtasks.find((s) => s.id === subtaskId);
-    if (!sub) throw new Error(`Subtask not found: ${subtaskId}`);
-    if (patch.title !== undefined) sub.title = patch.title;
-    if (patch.isDone !== undefined) sub.isDone = patch.isDone;
-    if (patch.parentSubtaskId !== undefined) sub.parentSubtaskId = patch.parentSubtaskId ?? undefined;
-    return { ...sub };
-  }
-
-  async deleteSubtask(taskId: string, subtaskId: string): Promise<void> {
-    await delay(30);
-    const t = mustTask(taskId);
-    const doomed = new Set([subtaskId]);
-    // cascade to descendants like the server does
-    for (let grew = true; grew; ) {
-      grew = false;
-      for (const s of t.subtasks) {
-        if (s.parentSubtaskId && doomed.has(s.parentSubtaskId) && !doomed.has(s.id)) {
-          doomed.add(s.id);
-          grew = true;
-        }
-      }
-    }
-    t.subtasks = t.subtasks.filter((s) => !doomed.has(s.id));
-  }
-
-  // -- Checklist ---------------------------------------------------------------
-
-  async createChecklistItem(taskId: string, text: string): Promise<ChecklistItem> {
-    await delay(30);
-    const t = mustTask(taskId);
-    const item: ChecklistItem = { id: nid(), text, isDone: false, sortOrder: t.checklist.length + 1 };
-    t.checklist.push(item);
-    return { ...item };
-  }
-
-  async updateChecklistItem(
-    taskId: string,
-    itemId: string,
-    patch: ChecklistPatch,
-  ): Promise<ChecklistItem> {
-    await delay(30);
-    const t = mustTask(taskId);
-    const item = t.checklist.find((c) => c.id === itemId);
-    if (!item) throw new Error(`Checklist item not found: ${itemId}`);
-    if (patch.text !== undefined) item.text = patch.text;
-    if (patch.isDone !== undefined) item.isDone = patch.isDone;
-    return { ...item };
-  }
-
-  async deleteChecklistItem(taskId: string, itemId: string): Promise<void> {
-    await delay(30);
-    const t = mustTask(taskId);
-    t.checklist = t.checklist.filter((c) => c.id !== itemId);
   }
 
   // -- Lists -------------------------------------------------------------------

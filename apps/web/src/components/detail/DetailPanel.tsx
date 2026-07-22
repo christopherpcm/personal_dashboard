@@ -2,7 +2,6 @@ import { format } from 'date-fns';
 import {
   Calendar as CalendarIcon,
   Check,
-  CheckSquare,
   Clock,
   CornerDownRight,
   Flag,
@@ -14,27 +13,22 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 
 import {
-  useCreateChecklistItem,
-  useCreateSubtask,
   useCreateTag,
-  useDeleteChecklistItem,
-  useDeleteSubtask,
+  useCreateTask,
   useDeleteTask,
   useLists,
   useRestoreTask,
   useTags,
   useTask,
   useToggleComplete,
-  useUpdateChecklistItem,
-  useUpdateSubtask,
   useUpdateTask,
   useWontdoTask,
 } from '../../data/hooks';
-import type { Priority, Subtask, Task } from '../../data/types';
+import type { Priority, Task } from '../../data/types';
 import { ReminderRows } from '../../features/notifications/ReminderRows';
 import { CopyLinkButton } from '../../features/tasklinks/CopyLinkButton';
 import { SaveTemplateButton } from '../../features/templates/SaveTemplateButton';
@@ -42,6 +36,7 @@ import { formatFocusDuration, useTimeSpent } from '../../features/timespent/useT
 import { DatePickerPopover } from '../../features/views/DatePickerPopover';
 import { useUiStore } from '../../store/uiStore';
 import { Watermark } from '../main/Watermark';
+import { SubtaskSection } from './SubtaskSection';
 
 const FLAG: Record<Priority, string> = {
   high: 'text-p-high',
@@ -171,82 +166,6 @@ function DurationEditor({
   );
 }
 
-/** Round toggle used by subtasks/checklist rows. */
-function DoneDot({ done, onToggle }: { done: boolean; onToggle: () => void }) {
-  return (
-    <button
-      aria-label={done ? 'Mark not done' : 'Mark done'}
-      onClick={onToggle}
-      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
-        done ? 'border-[#4A4A4A] bg-[#3A3A3A]' : 'border-[#4A4A4A] hover:border-accent'
-      }`}
-    >
-      {done && <Check size={10} className="text-[#8A8A8A]" />}
-    </button>
-  );
-}
-
-/** Editable row text: commits a rename on blur/Enter. */
-function EditableText({
-  value,
-  dimmed,
-  onCommit,
-}: {
-  value: string;
-  dimmed: boolean;
-  onCommit: (next: string) => void;
-}) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  const commit = () => {
-    const v = draft.trim();
-    if (v && v !== value) onCommit(v);
-    else setDraft(value);
-  };
-  return (
-    <input
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-        if (e.key === 'Escape') setDraft(value);
-      }}
-      className={`h-6 min-w-0 flex-1 bg-transparent text-sm focus:outline-none ${
-        dimmed ? 'text-faint line-through' : 'text-text'
-      }`}
-    />
-  );
-}
-
-interface SubtaskNode extends Subtask {
-  children: SubtaskNode[];
-  depth: number;
-}
-
-function buildSubtaskTree(subtasks: Subtask[]): SubtaskNode[] {
-  const nodes = new Map<string, SubtaskNode>();
-  for (const s of subtasks) nodes.set(s.id, { ...s, children: [], depth: 0 });
-  const roots: SubtaskNode[] = [];
-  for (const node of nodes.values()) {
-    const parent = node.parentSubtaskId ? nodes.get(node.parentSubtaskId) : undefined;
-    if (parent) parent.children.push(node);
-    else roots.push(node);
-  }
-  const flagDepth = (list: SubtaskNode[], depth: number) => {
-    for (const n of list) {
-      n.depth = depth;
-      n.children.sort((a, b) => a.sortOrder - b.sortOrder);
-      flagDepth(n.children, depth + 1);
-    }
-  };
-  roots.sort((a, b) => a.sortOrder - b.sortOrder);
-  flagDepth(roots, 0);
-  return roots;
-}
-
-const MAX_SUBTASK_DEPTH = 5;
-
 /** TickTick-style label on the header date button: "4 May" / "4 May 14:00". */
 function dueLabel(task: Task): string {
   if (!task.dueAt) return 'Due date';
@@ -273,27 +192,21 @@ export function DetailPanel() {
   const wontdo = useWontdoTask();
   const trash = useDeleteTask();
   const restore = useRestoreTask();
-  const createSubtask = useCreateSubtask();
-  const updateSubtask = useUpdateSubtask();
-  const deleteSubtask = useDeleteSubtask();
-  const createChecklistItem = useCreateChecklistItem();
-  const updateChecklistItem = useUpdateChecklistItem();
-  const deleteChecklistItem = useDeleteChecklistItem();
+  const createTask = useCreateTask();
   const createTag = useCreateTag();
+
+  // Backlink target when this task is itself a subtask.
+  const { data: parentTask } = useTask(task?.parentTaskId ?? null);
 
   // Local drafts so typing does not fire a PATCH per keystroke.
   const [titleDraft, setTitleDraft] = useState('');
   const [descDraft, setDescDraft] = useState('');
   const [datePickerOpen, setDatePickerOpen] = useState(false);
-  const [addingSubtaskUnder, setAddingSubtaskUnder] = useState<string | null>(null);
   useEffect(() => {
     setTitleDraft(task?.title ?? '');
     setDescDraft(task?.descriptionMd ?? '');
-    setAddingSubtaskUnder(null);
     setDatePickerOpen(false);
   }, [task?.id, task?.title, task?.descriptionMd]);
-
-  const subtaskTree = useMemo(() => buildSubtaskTree(task?.subtasks ?? []), [task?.subtasks]);
 
   if (!selectedTaskId || !task) {
     return (
@@ -325,65 +238,6 @@ export function DetailPanel() {
       : [...task.tagIds, tagId];
     patch({ tagIds: next });
   };
-
-  const renderSubtaskNode = (node: SubtaskNode): ReactNode => (
-    <li key={node.id}>
-      <div
-        className="group/subtask flex items-center gap-2.5"
-        style={{ paddingLeft: node.depth * 16 }}
-      >
-        <DoneDot
-          done={node.isDone}
-          onToggle={() =>
-            updateSubtask.mutate({
-              taskId: task.id,
-              subtaskId: node.id,
-              patch: { isDone: !node.isDone },
-            })
-          }
-        />
-        <EditableText
-          value={node.title}
-          dimmed={node.isDone}
-          onCommit={(title) =>
-            updateSubtask.mutate({ taskId: task.id, subtaskId: node.id, patch: { title } })
-          }
-        />
-        <span className="flex items-center gap-1.5 opacity-0 transition-opacity group-hover/subtask:opacity-100">
-          {node.depth < MAX_SUBTASK_DEPTH - 1 && (
-            <button
-              aria-label="Add nested subtask"
-              title="Add nested subtask"
-              onClick={() => setAddingSubtaskUnder(node.id)}
-              className="text-faint hover:text-accent"
-            >
-              <CornerDownRight size={13} />
-            </button>
-          )}
-          <button
-            aria-label="Delete subtask"
-            onClick={() => deleteSubtask.mutate({ taskId: task.id, subtaskId: node.id })}
-            className="text-faint hover:text-overdue"
-          >
-            <X size={13} />
-          </button>
-        </span>
-      </div>
-      {addingSubtaskUnder === node.id && (
-        <InlineAdd
-          placeholder="Nested subtask…"
-          indent={(node.depth + 1) * 16}
-          onSubmit={(title) => {
-            createSubtask.mutate({ taskId: task.id, title, parentSubtaskId: node.id });
-            setAddingSubtaskUnder(null);
-          }}
-        />
-      )}
-      {node.children.length > 0 && (
-        <ul className="flex flex-col gap-1.5 pt-1.5">{node.children.map(renderSubtaskNode)}</ul>
-      )}
-    </li>
-  );
 
   return (
     <aside className="flex h-full w-[34%] min-w-[320px] max-w-[460px] shrink-0 animate-[slidein_.15s_ease-out] flex-col border-l border-border bg-surface">
@@ -455,6 +309,16 @@ export function DetailPanel() {
 
         {/* title + description */}
         <div className="px-5 py-4">
+          {task.parentTaskId && parentTask && (
+            <button
+              onClick={() => selectTask(parentTask.id)}
+              className="mb-2 flex max-w-full items-center gap-1 truncate text-xs text-muted hover:text-accent"
+              title={parentTask.title}
+            >
+              <CornerDownRight size={12} className="shrink-0 rotate-180" />
+              <span className="truncate">{parentTask.title}</span>
+            </button>
+          )}
           <input
             value={titleDraft}
             onChange={(e) => setTitleDraft(e.target.value)}
@@ -518,59 +382,18 @@ export function DetailPanel() {
           />
         </Section>
 
-        {/* subtasks (nested to 5 levels) */}
+        {/* subtasks (single level — each subtask is a full task) */}
         <Section icon={<ListTree size={13} />} label="Subtasks">
-          {subtaskTree.length > 0 && (
-            <ul className="mb-1.5 flex flex-col gap-1.5">{subtaskTree.map(renderSubtaskNode)}</ul>
-          )}
-          {!trashed && (
-            <InlineAdd
-              placeholder="Add subtask"
-              onSubmit={(title) => createSubtask.mutate({ taskId: task.id, title })}
-            />
-          )}
-        </Section>
-
-        {/* checklist */}
-        <Section icon={<CheckSquare size={13} />} label="Checklist">
-          {task.checklist.length > 0 && (
-            <ul className="mb-1.5 flex flex-col gap-1.5">
-              {task.checklist.map((c) => (
-                <li key={c.id} className="group/check flex items-center gap-2.5">
-                  <DoneDot
-                    done={c.isDone}
-                    onToggle={() =>
-                      updateChecklistItem.mutate({
-                        taskId: task.id,
-                        itemId: c.id,
-                        patch: { isDone: !c.isDone },
-                      })
-                    }
-                  />
-                  <EditableText
-                    value={c.text}
-                    dimmed={c.isDone}
-                    onCommit={(text) =>
-                      updateChecklistItem.mutate({ taskId: task.id, itemId: c.id, patch: { text } })
-                    }
-                  />
-                  <button
-                    aria-label="Delete checklist item"
-                    onClick={() => deleteChecklistItem.mutate({ taskId: task.id, itemId: c.id })}
-                    className="text-faint opacity-0 transition-opacity hover:text-overdue group-hover/check:opacity-100"
-                  >
-                    <X size={13} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {!trashed && (
-            <InlineAdd
-              placeholder="Add checklist item"
-              onSubmit={(text) => createChecklistItem.mutate({ taskId: task.id, text })}
-            />
-          )}
+          <SubtaskSection
+            subtasks={task.subtasks ?? []}
+            canEdit={!trashed}
+            onCreate={(title) =>
+              createTask.mutate({ title, listId: task.listId, parentTaskId: task.id })
+            }
+            onToggleDone={(id, done) => toggle.mutate({ id, done })}
+            onOpenTask={(id) => selectTask(id)}
+            onDelete={(id) => trash.mutate(id)}
+          />
         </Section>
 
         {/* tags */}

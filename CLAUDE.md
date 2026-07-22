@@ -76,12 +76,18 @@ human's live session.** Stop everything you start.
 - If `pnpm` is "not recognized" in a terminal, the login session predates the PATH
   entry — use `run.cmd` or open a fresh terminal after re-login.
 
-## Deploy (Phase 8 — not yet executed)
-`deploy/README.md` has the 4-step walkthrough. Prereqs: Docker Desktop, AWS CLI creds,
-Cognito pool IDs, a hosted Postgres `DATABASE_URL` (Neon/Supabase/RDS — LISTEN/NOTIFY
-needs a direct, non-transaction-pooled connection for the listener). App Runner service
-is min/max 1 instance; multi-instance is already safe (LISTEN/NOTIFY + advisory locks)
-if scaled later.
+## Deploy (Phase 8 — in progress, moved off App Runner)
+App Runner stopped accepting new customers 2026-04-30; the deploy path is now
+**ECS Express Mode** (Fargate + auto ALB/ACM cert, no separate VPC connector —
+tasks sit directly in VPC subnets). `deploy/README.md` has the full walkthrough.
+Prereqs: Docker Desktop, AWS CLI creds, jq, two IAM roles (`flowtick-ecs-execution-role`,
+`flowtick-ecs-infra-role` — see README), Cognito pool IDs, a hosted Postgres
+`DATABASE_URL` (RDS `db.t4g.micro` for AWS-only, or Neon/Supabase for zero extra AWS
+spend — LISTEN/NOTIFY needs a direct, non-transaction-pooled connection). Service is
+min/max 1 task; multi-instance is already safe (LISTEN/NOTIFY + advisory locks) if
+scaled later. Cost is higher than the old App Runner plan (~$15/mo) because Express
+Mode always provisions an ALB (~$16-18/mo floor) — see deploy/README.md for the
+current estimate.
 
 ## Working style that has worked here
 Parallel Claude agents in git worktrees with strict file-ownership per agent; pre-install

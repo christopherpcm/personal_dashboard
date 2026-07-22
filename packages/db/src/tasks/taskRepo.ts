@@ -9,7 +9,6 @@
  */
 import { and, asc, count, desc, eq, exists, gte, inArray, isNotNull, isNull, lte, max, or, sql, type SQL } from 'drizzle-orm';
 import {
-  MAX_SUBTASK_DEPTH,
   advanceDueDate,
   endOfDayUtc,
   expandOccurrences,
@@ -30,11 +29,9 @@ import {
 } from '@flowtick/shared';
 import type { Db } from '../client';
 import {
-  checklistItems,
   lists,
   projectMembers,
   projects,
-  subtasks,
   tags,
   taskOccurrences,
   taskTags,
@@ -42,8 +39,10 @@ import {
 } from '../schema';
 import { logTaskActivity } from './activity';
 import { DomainError, notFound } from './errors';
+import { assertValidParent } from './subtaskGuards';
 import { filterRulesCondition, type FilterWindows } from './filterTranslate';
 import {
+  OPEN_STATUSES,
   activeTasksCond,
   dateScopedActiveCond,
   dateScopedOpenCond,
@@ -53,20 +52,40 @@ import {
 } from './visibility';
 
 export type TaskRow = typeof tasks.$inferSelect;
-export type SubtaskRow = typeof subtasks.$inferSelect;
-export type ChecklistItemRow = typeof checklistItems.$inferSelect;
 export type TaskOccurrenceRow = typeof taskOccurrences.$inferSelect;
 
 /** A task as returned by view queries — recurring tasks may appear once per occurrence. */
 export interface TaskViewEntry extends TaskRow {
   /** Set for expanded recurring occurrences ("YYYY-MM-DD"). */
   occurrenceDate?: string;
+  /** Number of (non-deleted) child tasks — populated for top-level rows via meta(). */
+  subtaskCount?: number;
+  /** Of the children, how many are closed (done/wontdo). */
+  subtaskDoneCount?: number;
+  /** Child tasks (single-level), only populated for top-level rows via meta(). */
+  subtasks?: TaskViewEntry[];
 }
 
 export interface TaskMeta {
   tagIds: Map<string, string[]>;
-  subtasks: Map<string, SubtaskRow[]>;
-  checklist: Map<string, ChecklistItemRow[]>;
+  /** parentTaskId -> its child tasks (single-level, non-deleted, sort-ordered). */
+  subtasks: Map<string, TaskViewEntry[]>;
+  /** parentTaskId -> child count. */
+  subtaskCount: Map<string, number>;
+  /** parentTaskId -> count of children that are closed (done/wontdo). */
+  subtaskDoneCount: Map<string, number>;
+}
+
+/**
+ * The date-scoped views — the personal Today/Next-7 smart lists and the
+ * calendar/timeline `range` feed. Unlike every other view they surface a dated
+ * subtask standalone (its own dueAt lands in the window), so they must be
+ * returned FLAT: children come back as their own rows and no row carries a
+ * nested `subtasks` array (decorate() honors this). Every other view is
+ * top-level only with children nested under their parent.
+ */
+export function isDateScopedView(kind: ParsedTaskView['kind']): boolean {
+  return kind === 'today' || kind === 'next7' || kind === 'range';
 }
 
 export interface SidebarCountsResult {
@@ -363,6 +382,19 @@ export function taskRepo(db: Db, scope: TaskScope) {
       }
     }
 
+    // Subtasks are full task rows. In the non-date views (inbox/list/project/
+    // tag/filter + smart/priority views) they never surface as their own entry —
+    // the parent carries them (see meta()) and the UI nests them via expand/
+    // collapse. Board/detail surfaces load children explicitly. The date-scoped
+    // views (today/next7/range — the calendar/timeline feed) are the exception:
+    // a subtask whose OWN dueAt lands in the window comes back as its own row/
+    // event. decorate() returns those views FLAT (empty `subtasks` arrays) so a
+    // dated child never renders twice — once nested under its parent, once
+    // standalone.
+    if (!isDateScopedView(parsed.kind)) {
+      cond = and(cond, isNull(tasks.parentTaskId)) as SQL;
+    }
+
     const rows = await db
       .select()
       .from(tasks)
@@ -475,41 +507,47 @@ export function taskRepo(db: Db, scope: TaskScope) {
     return entries;
   }
 
-  /** Batch-load tags/subtasks/checklist for a set of task ids. */
+  /** True when a task row is closed (done/wontdo) — the same predicate that
+   * distinguishes open from closed everywhere else (see OPEN_STATUSES). */
+  const isClosed = (row: TaskRow): boolean =>
+    !(OPEN_STATUSES as readonly string[]).includes(row.status);
+
+  /** Batch-load tags + child tasks (subtasks) for a set of top-level task ids. */
   async function meta(taskIds: string[]): Promise<TaskMeta> {
-    const result: TaskMeta = { tagIds: new Map(), subtasks: new Map(), checklist: new Map() };
+    const result: TaskMeta = {
+      tagIds: new Map(),
+      subtasks: new Map(),
+      subtaskCount: new Map(),
+      subtaskDoneCount: new Map(),
+    };
     if (taskIds.length === 0) return result;
 
-    const [tagRows, subRows, checkRows] = await Promise.all([
+    const [tagRows, childRows] = await Promise.all([
       db
         .select({ taskId: taskTags.taskId, tagId: taskTags.tagId })
         .from(taskTags)
         .where(and(inArray(taskTags.taskId, taskIds), eq(taskTags.workspaceId, scope.workspaceId))),
       db
         .select()
-        .from(subtasks)
-        .where(inArray(subtasks.taskId, taskIds))
-        .orderBy(asc(subtasks.sortOrder)),
-      db
-        .select()
-        .from(checklistItems)
-        .where(inArray(checklistItems.taskId, taskIds))
-        .orderBy(asc(checklistItems.sortOrder)),
+        .from(tasks)
+        .where(and(inArray(tasks.parentTaskId, taskIds), isNull(tasks.deletedAt)))
+        .orderBy(asc(tasks.sortOrder), asc(tasks.createdAt)),
     ]);
     for (const row of tagRows) {
       const arr = result.tagIds.get(row.taskId) ?? [];
       arr.push(row.tagId);
       result.tagIds.set(row.taskId, arr);
     }
-    for (const row of subRows) {
-      const arr = result.subtasks.get(row.taskId) ?? [];
-      arr.push(row);
-      result.subtasks.set(row.taskId, arr);
-    }
-    for (const row of checkRows) {
-      const arr = result.checklist.get(row.taskId) ?? [];
-      arr.push(row);
-      result.checklist.set(row.taskId, arr);
+    for (const child of childRows) {
+      const parentId = child.parentTaskId;
+      if (!parentId) continue;
+      const arr = result.subtasks.get(parentId) ?? [];
+      arr.push(child);
+      result.subtasks.set(parentId, arr);
+      result.subtaskCount.set(parentId, (result.subtaskCount.get(parentId) ?? 0) + 1);
+      if (isClosed(child)) {
+        result.subtaskDoneCount.set(parentId, (result.subtaskDoneCount.get(parentId) ?? 0) + 1);
+      }
     }
     return result;
   }
@@ -533,6 +571,14 @@ export function taskRepo(db: Db, scope: TaskScope) {
       listId = (await inboxList()).id;
     }
 
+    if (input.parentTaskId) {
+      await assertValidParent(db, input.parentTaskId, {
+        workspaceId: scope.workspaceId,
+        listId,
+        projectId,
+      });
+    }
+
     const sortOrder = input.sortOrder ?? (await nextSortOrder({ listId, projectId }));
     const rows = await db
       .insert(tasks)
@@ -540,6 +586,7 @@ export function taskRepo(db: Db, scope: TaskScope) {
         workspaceId: scope.workspaceId,
         listId,
         projectId,
+        parentTaskId: input.parentTaskId ?? null,
         title: input.title,
         descriptionMd: input.descriptionMd ?? null,
         priority: input.priority ?? 'none',
@@ -633,6 +680,32 @@ export function taskRepo(db: Db, scope: TaskScope) {
       Object.assign(set, statusTransitionSet(row.status, patch.status, now));
     }
 
+    if (patch.parentTaskId !== undefined) {
+      if (patch.parentTaskId !== null) {
+        if (patch.parentTaskId === id) {
+          throw new DomainError(400, 'invalid_request', 'A task cannot be its own parent');
+        }
+        // A task that already has children cannot become a child itself (single-level).
+        const kids = await db
+          .select({ one: sql`1` })
+          .from(tasks)
+          .where(and(eq(tasks.parentTaskId, id), isNull(tasks.deletedAt)))
+          .limit(1);
+        if (kids[0]) {
+          throw new DomainError(400, 'invalid_request', 'A parent task cannot become a subtask');
+        }
+        // Validate against this task's effective home (after any listId change in this patch).
+        const effectiveListId = set.listId !== undefined ? set.listId : row.listId;
+        const effectiveProjectId = set.listId !== undefined ? null : row.projectId;
+        await assertValidParent(db, patch.parentTaskId, {
+          workspaceId: scope.workspaceId,
+          listId: effectiveListId,
+          projectId: effectiveProjectId,
+        });
+      }
+      set.parentTaskId = patch.parentTaskId;
+    }
+
     const updated = Object.keys(set).length > 0 ? await updateRow(id, set) : row;
     if (patch.tagIds !== undefined) {
       await replaceTags(id, patch.tagIds);
@@ -674,7 +747,20 @@ export function taskRepo(db: Db, scope: TaskScope) {
 
   async function softDelete(id: string): Promise<TaskRow> {
     const row = await mustGetActive(id);
-    const updated = await updateRow(id, { deletedAt: new Date() });
+    const deletedAt = new Date();
+    const updated = await updateRow(id, { deletedAt });
+    // Cascade: soft-delete this task's children so they leave every active view
+    // with their parent (mirrors the ON DELETE CASCADE for a hard delete).
+    await db
+      .update(tasks)
+      .set({ deletedAt, updatedAt: deletedAt })
+      .where(
+        and(
+          eq(tasks.parentTaskId, id),
+          eq(tasks.workspaceId, scope.workspaceId),
+          isNull(tasks.deletedAt),
+        ),
+      );
     await logTaskActivity(db, {
       workspaceId: scope.workspaceId,
       taskId: row.id,
@@ -684,6 +770,9 @@ export function taskRepo(db: Db, scope: TaskScope) {
     return updated;
   }
 
+  // NOTE: restore() intentionally does NOT auto-restore children — a restored
+  // parent comes back childless and subtasks are restored individually if
+  // wanted. Keeps the trash model simple and predictable.
   async function restore(id: string): Promise<TaskRow> {
     const row = await byId(id);
     if (!row || !row.deletedAt) throw notFound('Task');
@@ -875,17 +964,32 @@ export function taskRepo(db: Db, scope: TaskScope) {
         db
           .select({ n: count() })
           .from(tasks)
-          .where(and(openScopedCond, isNotNull(tasks.dueAt), lte(tasks.dueAt, win.endToday))),
+          .where(
+            and(
+              openScopedCond,
+              // Date views surface dated children standalone, so their badges
+              // count children too (no parentTaskId exclusion here).
+              isNotNull(tasks.dueAt),
+              lte(tasks.dueAt, win.endToday),
+            ),
+          ),
         db
           .select({ n: count() })
           .from(tasks)
-          .where(and(openScopedCond, isNotNull(tasks.dueAt), lte(tasks.dueAt, win.endNext7))),
+          .where(
+            and(
+              openScopedCond,
+              isNotNull(tasks.dueAt),
+              lte(tasks.dueAt, win.endNext7),
+            ),
+          ),
         db
           .select({ n: count() })
           .from(tasks)
           .where(
             and(
               openCond,
+              isNull(tasks.parentTaskId),
               or(
                 and(isNotNull(tasks.projectId), eq(tasks.assigneeId, scope.userId)),
                 and(isNotNull(tasks.listId), isNotNull(tasks.dueAt)),
@@ -895,19 +999,19 @@ export function taskRepo(db: Db, scope: TaskScope) {
         db
           .select({ listId: tasks.listId, n: count() })
           .from(tasks)
-          .where(and(openCond, isNotNull(tasks.listId)))
+          .where(and(openCond, isNull(tasks.parentTaskId), isNotNull(tasks.listId)))
           .groupBy(tasks.listId),
         db
           .select({ projectId: tasks.projectId, n: count() })
           .from(tasks)
-          .where(and(openCond, isNotNull(tasks.projectId)))
+          .where(and(openCond, isNull(tasks.parentTaskId), isNotNull(tasks.projectId)))
           .groupBy(tasks.projectId),
         db
           .select({ tagId: taskTags.tagId, n: count() })
           .from(taskTags)
           .innerJoin(tasks, eq(taskTags.taskId, tasks.id))
           .innerJoin(tags, eq(taskTags.tagId, tags.id))
-          .where(and(openCond, eq(tags.ownerUserId, scope.userId)))
+          .where(and(openCond, isNull(tasks.parentTaskId), eq(tags.ownerUserId, scope.userId)))
           .groupBy(taskTags.tagId),
         db
           .select({ id: lists.id })
@@ -942,194 +1046,6 @@ export function taskRepo(db: Db, scope: TaskScope) {
     };
   }
 
-  // -------------------------------------------------------------------------
-  // Subtasks & checklist
-  // -------------------------------------------------------------------------
-
-  async function subtaskDepth(subtaskId: string | null): Promise<number> {
-    let depth = 0;
-    let current = subtaskId;
-    while (current && depth <= MAX_SUBTASK_DEPTH) {
-      const rows = await db
-        .select({ parent: subtasks.parentSubtaskId })
-        .from(subtasks)
-        .where(eq(subtasks.id, current))
-        .limit(1);
-      const row = rows[0];
-      if (!row) break;
-      depth += 1;
-      current = row.parent;
-    }
-    return depth;
-  }
-
-  async function mustGetSubtask(taskId: string, subtaskId: string): Promise<SubtaskRow> {
-    const rows = await db
-      .select()
-      .from(subtasks)
-      .where(
-        and(
-          eq(subtasks.id, subtaskId),
-          eq(subtasks.taskId, taskId),
-          eq(subtasks.workspaceId, scope.workspaceId),
-        ),
-      )
-      .limit(1);
-    const row = rows[0];
-    if (!row) throw notFound('Subtask');
-    return row;
-  }
-
-  async function createSubtask(
-    taskId: string,
-    input: { title: string; parentSubtaskId?: string },
-  ): Promise<SubtaskRow> {
-    await mustGetActive(taskId);
-    if (input.parentSubtaskId) {
-      const parent = await mustGetSubtask(taskId, input.parentSubtaskId);
-      const depth = await subtaskDepth(parent.id);
-      if (depth >= MAX_SUBTASK_DEPTH) {
-        throw new DomainError(409, 'conflict', `Subtasks nest at most ${MAX_SUBTASK_DEPTH} levels`);
-      }
-    }
-    const maxRows = await db
-      .select({ maxSort: max(subtasks.sortOrder) })
-      .from(subtasks)
-      .where(eq(subtasks.taskId, taskId));
-    const rows = await db
-      .insert(subtasks)
-      .values({
-        taskId,
-        workspaceId: scope.workspaceId,
-        title: input.title,
-        parentSubtaskId: input.parentSubtaskId ?? null,
-        sortOrder: (maxRows[0]?.maxSort ?? 0) + 1,
-      })
-      .returning();
-    const row = rows[0];
-    if (!row) throw new Error('subtask insert returned no row');
-    return row;
-  }
-
-  async function updateSubtask(
-    taskId: string,
-    subtaskId: string,
-    patch: { title?: string; isDone?: boolean; parentSubtaskId?: string | null; sortOrder?: number },
-  ): Promise<SubtaskRow> {
-    await mustGetActive(taskId);
-    await mustGetSubtask(taskId, subtaskId);
-    const set: Partial<SubtaskRow> = {};
-    if (patch.title !== undefined) set.title = patch.title;
-    if (patch.isDone !== undefined) set.isDone = patch.isDone;
-    if (patch.sortOrder !== undefined) set.sortOrder = patch.sortOrder;
-    if (patch.parentSubtaskId !== undefined) {
-      if (patch.parentSubtaskId !== null) {
-        if (patch.parentSubtaskId === subtaskId) {
-          throw new DomainError(409, 'conflict', 'A subtask cannot be its own parent');
-        }
-        const parent = await mustGetSubtask(taskId, patch.parentSubtaskId);
-        // reject cycles: walk up from the new parent
-        let cursor: string | null = parent.parentSubtaskId;
-        while (cursor) {
-          if (cursor === subtaskId) {
-            throw new DomainError(409, 'conflict', 'Subtask nesting cycle');
-          }
-          const rows: { parent: string | null }[] = await db
-            .select({ parent: subtasks.parentSubtaskId })
-            .from(subtasks)
-            .where(eq(subtasks.id, cursor))
-            .limit(1);
-          cursor = rows[0]?.parent ?? null;
-        }
-        const depth = await subtaskDepth(parent.id);
-        if (depth >= MAX_SUBTASK_DEPTH) {
-          throw new DomainError(409, 'conflict', `Subtasks nest at most ${MAX_SUBTASK_DEPTH} levels`);
-        }
-      }
-      set.parentSubtaskId = patch.parentSubtaskId;
-    }
-    const rows = await db
-      .update(subtasks)
-      .set(set)
-      .where(and(eq(subtasks.id, subtaskId), eq(subtasks.taskId, taskId)))
-      .returning();
-    const row = rows[0];
-    if (!row) throw notFound('Subtask');
-    return row;
-  }
-
-  async function deleteSubtask(taskId: string, subtaskId: string): Promise<void> {
-    await mustGetActive(taskId);
-    await mustGetSubtask(taskId, subtaskId);
-    await db.delete(subtasks).where(and(eq(subtasks.id, subtaskId), eq(subtasks.taskId, taskId)));
-  }
-
-  async function mustGetChecklistItem(taskId: string, itemId: string): Promise<ChecklistItemRow> {
-    const rows = await db
-      .select()
-      .from(checklistItems)
-      .where(
-        and(
-          eq(checklistItems.id, itemId),
-          eq(checklistItems.taskId, taskId),
-          eq(checklistItems.workspaceId, scope.workspaceId),
-        ),
-      )
-      .limit(1);
-    const row = rows[0];
-    if (!row) throw notFound('Checklist item');
-    return row;
-  }
-
-  async function createChecklistItem(taskId: string, text: string): Promise<ChecklistItemRow> {
-    await mustGetActive(taskId);
-    const maxRows = await db
-      .select({ maxSort: max(checklistItems.sortOrder) })
-      .from(checklistItems)
-      .where(eq(checklistItems.taskId, taskId));
-    const rows = await db
-      .insert(checklistItems)
-      .values({
-        taskId,
-        workspaceId: scope.workspaceId,
-        text,
-        sortOrder: (maxRows[0]?.maxSort ?? 0) + 1,
-      })
-      .returning();
-    const row = rows[0];
-    if (!row) throw new Error('checklist insert returned no row');
-    return row;
-  }
-
-  async function updateChecklistItem(
-    taskId: string,
-    itemId: string,
-    patch: { text?: string; isDone?: boolean; sortOrder?: number },
-  ): Promise<ChecklistItemRow> {
-    await mustGetActive(taskId);
-    await mustGetChecklistItem(taskId, itemId);
-    const set: Partial<ChecklistItemRow> = {};
-    if (patch.text !== undefined) set.text = patch.text;
-    if (patch.isDone !== undefined) set.isDone = patch.isDone;
-    if (patch.sortOrder !== undefined) set.sortOrder = patch.sortOrder;
-    const rows = await db
-      .update(checklistItems)
-      .set(set)
-      .where(and(eq(checklistItems.id, itemId), eq(checklistItems.taskId, taskId)))
-      .returning();
-    const row = rows[0];
-    if (!row) throw notFound('Checklist item');
-    return row;
-  }
-
-  async function deleteChecklistItem(taskId: string, itemId: string): Promise<void> {
-    await mustGetActive(taskId);
-    await mustGetChecklistItem(taskId, itemId);
-    await db
-      .delete(checklistItems)
-      .where(and(eq(checklistItems.id, itemId), eq(checklistItems.taskId, taskId)));
-  }
-
   return {
     byId,
     mustGetActive,
@@ -1147,11 +1063,5 @@ export function taskRepo(db: Db, scope: TaskScope) {
     batch,
     reorder,
     sidebarCounts,
-    createSubtask,
-    updateSubtask,
-    deleteSubtask,
-    createChecklistItem,
-    updateChecklistItem,
-    deleteChecklistItem,
   };
 }

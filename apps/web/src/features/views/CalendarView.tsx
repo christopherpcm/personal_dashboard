@@ -41,6 +41,9 @@ const VIEW_LABEL: Record<CalView, string> = {
 
 function eventsFromTasks(tasks: Task[], lists: List[]): EventInput[] {
   const events: EventInput[] = [];
+  // Parent-title lookup for subtask events (built once from the loaded set).
+  const titleById = new Map(tasks.map((t) => [t.id, t.title] as const));
+  const renderedTaskIds = new Set<string>();
   for (const t of tasks) {
     const done = isDone(t);
     // Auto-scheduled placements render at their start_at (the packed block),
@@ -60,10 +63,15 @@ function eventsFromTasks(tasks: Task[], lists: List[]): EventInput[] {
       start = t.dueAt;
     }
     if (!start) continue;
+    renderedTaskIds.add(t.id);
 
     const classNames: string[] = [];
     if (done) classNames.push('ft-event-done');
     if (auto) classNames.push('ft-event-auto');
+
+    // Subtask breadcrumb: only when a parent title is actually loaded.
+    const parentTitle =
+      t.parentTaskId != null ? titleById.get(t.parentTaskId) : undefined;
 
     events.push({
       // Recurring tasks appear once per occurrence — key by task+occurrence.
@@ -76,8 +84,24 @@ function eventsFromTasks(tasks: Task[], lists: List[]): EventInput[] {
       // task itself (non-recurring entries).
       editable: !t.occurrenceDate && !done,
       classNames,
-      extendedProps: { taskId: t.id, color: taskColor(t, lists), done, isAllDay: t.isAllDay, auto },
+      extendedProps: {
+        taskId: t.id,
+        color: taskColor(t, lists),
+        done,
+        isAllDay: t.isAllDay,
+        auto,
+        parentTaskId: t.parentTaskId ?? null,
+        parentTitle,
+      },
     } satisfies EventInput);
+  }
+  // Show the "↳ parent" tag only when the parent isn't itself on the calendar
+  // in this range (otherwise the relationship is already visible).
+  for (const ev of events) {
+    const props = ev.extendedProps as { parentTaskId?: string | null; parentTitle?: string };
+    if (props.parentTaskId && renderedTaskIds.has(props.parentTaskId)) {
+      props.parentTitle = undefined;
+    }
   }
   return events;
 }
@@ -86,6 +110,7 @@ function renderEvent(arg: EventContentArg) {
   const timeLabel =
     !arg.event.allDay && arg.event.start ? format(arg.event.start, 'h:mm a') : '';
   const auto = Boolean(arg.event.extendedProps.auto);
+  const parentTitle = arg.event.extendedProps.parentTitle as string | undefined;
   return (
     <div className="flex min-w-0 items-center gap-1">
       {auto ? (
@@ -96,7 +121,10 @@ function renderEvent(arg: EventContentArg) {
           style={{ borderColor: String(arg.event.extendedProps.color) }}
         />
       )}
-      <span className="min-w-0 flex-1 truncate">{arg.event.title}</span>
+      <span className="min-w-0 flex-1 truncate">
+        {parentTitle && <span className="text-muted">↳ {parentTitle} </span>}
+        {arg.event.title}
+      </span>
       {timeLabel && <span className="shrink-0 text-[10px] text-muted">{timeLabel}</span>}
     </div>
   );

@@ -553,75 +553,125 @@ describe.skipIf(!dbUrl)('tasks (integration)', () => {
     });
   });
 
-  describe('subtasks & checklist', () => {
-    let taskId: string;
+  describe('subtasks (parentTaskId)', () => {
+    let subListId: string;
 
     beforeAll(async () => {
-      const res = await api(base, tokenA, 'POST', '/v1/tasks', {
+      const created = await api(base, tokenA, 'POST', '/v1/lists', {
         workspaceId: ws,
-        body: { title: 'has satellites', listId: workListId },
+        body: { name: 'Subtasks' },
       });
-      taskId = res.body.task.id;
+      subListId = created.body.list.id;
     });
 
-    it('subtask CRUD with nesting, capped at 5 levels', async () => {
-      let parentId: string | undefined;
-      const chain: string[] = [];
-      for (let depth = 0; depth < 5; depth += 1) {
-        const res = await api(base, tokenA, 'POST', `/v1/tasks/${taskId}/subtasks`, {
-          workspaceId: ws,
-          body: { title: `level ${depth}`, ...(parentId ? { parentSubtaskId: parentId } : {}) },
-        });
-        expect(res.status, `depth ${depth}`).toBe(201);
-        parentId = res.body.subtask.id;
-        chain.push(res.body.subtask.id);
-      }
-      const tooDeep = await api(base, tokenA, 'POST', `/v1/tasks/${taskId}/subtasks`, {
+    const createTaskRaw = (body: Record<string, unknown>) =>
+      api(base, tokenA, 'POST', '/v1/tasks', { workspaceId: ws, body });
+    const createTask = async (body: Record<string, unknown>) => {
+      const res = await createTaskRaw(body);
+      expect(res.status).toBe(201);
+      return res.body.task as { id: string; parentTaskId: string | null };
+    };
+    const createList = async (name: string) => {
+      const res = await api(base, tokenA, 'POST', '/v1/lists', {
         workspaceId: ws,
-        body: { title: 'level 5', parentSubtaskId: parentId },
+        body: { name },
       });
-      expect(tooDeep.status).toBe(409);
+      return res.body.list as { id: string };
+    };
 
-      const patched = await api(
-        base,
-        tokenA,
-        'PATCH',
-        `/v1/tasks/${taskId}/subtasks/${chain[0]}`,
-        { workspaceId: ws, body: { isDone: true, title: 'renamed' } },
-      );
-      expect(patched.body.subtask.isDone).toBe(true);
-      expect(patched.body.subtask.title).toBe('renamed');
-
-      // deleting the root cascades to descendants
-      const del = await api(base, tokenA, 'DELETE', `/v1/tasks/${taskId}/subtasks/${chain[0]}`, {
-        workspaceId: ws,
-      });
-      expect(del.status).toBe(204);
-      const task = await api(base, tokenA, 'GET', `/v1/tasks/${taskId}`, { workspaceId: ws });
-      expect(task.body.task.subtasks).toHaveLength(0);
+    it('creates a subtask under a parent in the same list', async () => {
+      const parent = await createTask({ title: 'Parent', listId: subListId });
+      const child = await createTask({ title: 'Child', listId: subListId, parentTaskId: parent.id });
+      expect(child.parentTaskId).toBe(parent.id);
     });
 
-    it('checklist CRUD', async () => {
-      const created = await api(base, tokenA, 'POST', `/v1/tasks/${taskId}/checklist`, {
+    it('rejects a subtask whose parent is itself a subtask (single-level)', async () => {
+      const parent = await createTask({ title: 'P', listId: subListId });
+      const child = await createTask({ title: 'C', listId: subListId, parentTaskId: parent.id });
+      const res = await createTaskRaw({ title: 'GC', listId: subListId, parentTaskId: child.id });
+      expect(res.status).toBe(400);
+    });
+
+    it('rejects a subtask whose parent is in a different list', async () => {
+      const otherList = await createList('Other');
+      const parent = await createTask({ title: 'P', listId: otherList.id });
+      const res = await createTaskRaw({ title: 'C', listId: subListId, parentTaskId: parent.id });
+      expect(res.status).toBe(400);
+    });
+
+    it('cascades soft-delete: deleting a parent hides its subtasks from active views', async () => {
+      const parent = await createTask({ title: 'P', listId: subListId });
+      const child = await createTask({ title: 'C', listId: subListId, parentTaskId: parent.id });
+      const del = await api(base, tokenA, 'DELETE', `/v1/tasks/${parent.id}`, { workspaceId: ws });
+      expect(del.status).toBe(200);
+      // soft-delete only: the child must vanish from every active view.
+      const all = await api(base, tokenA, 'GET', '/v1/tasks?view=all', { workspaceId: ws });
+      expect(taskIds(all)).not.toContain(child.id);
+      const list = await api(base, tokenA, 'GET', `/v1/tasks?view=list:${subListId}`, {
         workspaceId: ws,
-        body: { text: 'step 1' },
       });
-      expect(created.status).toBe(201);
-      const itemId = created.body.item.id;
-      const patched = await api(
-        base,
-        tokenA,
-        'PATCH',
-        `/v1/tasks/${taskId}/checklist/${itemId}`,
-        { workspaceId: ws, body: { isDone: true } },
-      );
-      expect(patched.body.item.isDone).toBe(true);
-      const task = await api(base, tokenA, 'GET', `/v1/tasks/${taskId}`, { workspaceId: ws });
-      expect(task.body.task.checklist).toHaveLength(1);
-      const del = await api(base, tokenA, 'DELETE', `/v1/tasks/${taskId}/checklist/${itemId}`, {
+      expect(taskIds(list)).not.toContain(child.id);
+    });
+
+    it('top-level list view excludes children but reports counts', async () => {
+      const parent = await createTask({ title: 'P', listId: subListId });
+      await createTask({ title: 'C1', listId: subListId, parentTaskId: parent.id });
+      await createTask({ title: 'C2', listId: subListId, parentTaskId: parent.id });
+      const res = await api(base, tokenA, 'GET', `/v1/tasks?view=list:${subListId}`, {
         workspaceId: ws,
       });
-      expect(del.status).toBe(204);
+      const view = res.body.tasks as {
+        id: string;
+        parentTaskId: string | null;
+        subtaskCount: number;
+        subtasks: unknown[];
+      }[];
+      const parentRow = view.find((t) => t.id === parent.id)!;
+      expect(view.some((t) => t.parentTaskId === parent.id)).toBe(false);
+      expect(parentRow.subtaskCount).toBe(2);
+      expect(parentRow.subtasks).toHaveLength(2);
+    });
+
+    it('a dated subtask surfaces standalone in the today view, flat (no nested subtasks)', async () => {
+      // Parent has no due date; only the child is due today.
+      const parent = await createTask({ title: 'Trip prep', listId: subListId });
+      const child = await createTask({
+        title: 'Book flights',
+        listId: subListId,
+        parentTaskId: parent.id,
+        dueAt: at9(0),
+      });
+
+      const today = await api(base, tokenA, 'GET', '/v1/tasks?view=today&tz=UTC', {
+        workspaceId: ws,
+      });
+      // The child appears as its own top-level row; the undated parent does not.
+      expect(taskIds(today)).toContain(child.id);
+      expect(taskIds(today)).not.toContain(parent.id);
+      // Date-scoped views are FLAT: no returned row carries a nested subtasks array,
+      // so the personal-list UI can never double-render a dated child.
+      const rows = today.body.tasks as { subtasks: unknown[] }[];
+      expect(rows.every((t) => (t.subtasks ?? []).length === 0)).toBe(true);
+    });
+
+    it('a dated subtask stays nested (not top-level) in a non-date list view', async () => {
+      const parent = await createTask({ title: 'Move house', listId: subListId });
+      const child = await createTask({
+        title: 'Pack kitchen',
+        listId: subListId,
+        parentTaskId: parent.id,
+        dueAt: at9(0),
+      });
+
+      const list = await api(base, tokenA, 'GET', `/v1/tasks?view=list:${subListId}`, {
+        workspaceId: ws,
+      });
+      const view = list.body.tasks as { id: string; subtasks: { id: string }[] }[];
+      // The dated child is NOT its own top-level row here...
+      expect(view.some((t) => t.id === child.id)).toBe(false);
+      // ...it is nested under its parent instead.
+      const parentRow = view.find((t) => t.id === parent.id)!;
+      expect(parentRow.subtasks.map((s) => s.id)).toContain(child.id);
     });
   });
 

@@ -26,6 +26,12 @@ export function workspaceAdminRoutes(deps: AppDeps): Hono<AppEnv> {
     const scoped = c.get('scoped');
     const input = await parseBody(c, createInviteInput);
 
+    // project_admin can invite, but only global_admin may create a peer/
+    // superior — otherwise a project_admin could hand out global_admin.
+    if (input.role === 'global_admin' && c.get('role') !== 'global_admin') {
+      throw new ApiError(403, 'forbidden', 'Only a global admin can invite someone as global admin');
+    }
+
     // Already a member? -> conflict.
     const existingUser = await findUserByEmail(deps.db, input.email);
     if (existingUser) {

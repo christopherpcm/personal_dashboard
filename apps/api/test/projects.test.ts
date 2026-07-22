@@ -243,7 +243,7 @@ describe.skipIf(!dbUrl)('projects (integration)', () => {
     );
     expect(candidatesDenied.status).toBe(403);
 
-    // the lead cannot be removed while still lead
+    // the lead cannot be removed while still lead (even by themselves)
     const removeLead = await api(
       base,
       fx.lead.token,
@@ -270,6 +270,21 @@ describe.skipIf(!dbUrl)('projects (integration)', () => {
       { workspaceId: fx.ws },
     );
     expect(removedAgain.status).toBe(404);
+
+    // global_admin CAN force-remove the lead directly, clearing the lead slot
+    // (project_admin leads cannot do this — must reassign the lead first)
+    const removeLeadAsAdmin = await api(
+      base,
+      fx.admin.token,
+      'DELETE',
+      `/v1/projects/${project.id}/members/${fx.lead.id}`,
+      { workspaceId: fx.ws },
+    );
+    expect(removeLeadAsAdmin.status).toBe(204);
+    const afterLeadRemoved = await api(base, fx.admin.token, 'GET', `/v1/projects/${project.id}`, {
+      workspaceId: fx.ws,
+    });
+    expect(afterLeadRemoved.body.project.leadUserId).toBeNull();
   });
 
   it('project.delete: member 403, lead deletes, project becomes 404', async () => {

@@ -4,11 +4,12 @@
  * gated by `sprint.manage` (lead | global admin). One-active-per-project and
  * completion rules are enforced by the backend; its 409s surface inline.
  */
-import { Check, ChevronDown, Play, Plus, SquareCheckBig, Users } from 'lucide-react';
+import { Check, ChevronDown, Play, Plus, SquareCheckBig, Trash2, Users } from 'lucide-react';
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import { ApiError } from '../../../lib/api/client';
-import { useStartSprint } from '../hooks';
+import { useDeleteProject, useDeleteSprint, useStartSprint } from '../hooks';
 import type { ProjectPermCtx } from '../permissions';
 import { canManageProject, canManageSprint } from '../permissions';
 import type { ApiProject, ApiSprint } from '../types';
@@ -107,7 +108,10 @@ export function ProjectHeader({
   tab: ProjectTab;
   onTab: (t: ProjectTab) => void;
 }) {
+  const navigate = useNavigate();
   const startSprint = useStartSprint(project.id);
+  const deleteProject = useDeleteProject();
+  const deleteSprint = useDeleteSprint(project.id);
   const [createOpen, setCreateOpen] = useState(false);
   const [completeOpen, setCompleteOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
@@ -124,6 +128,25 @@ export function ProjectHeader({
     setError(null);
     startSprint.mutate(target.id, {
       onError: (err) => setError(err instanceof ApiError ? err.message : 'Could not start sprint'),
+    });
+  };
+
+  const doDeleteProject = () => {
+    if (!window.confirm(`Delete "${project.name}"? This cannot be undone.`)) return;
+    setError(null);
+    deleteProject.mutate(project.id, {
+      onSuccess: () => navigate('/projects'),
+      onError: (err) => setError(err instanceof ApiError ? err.message : 'Could not delete project'),
+    });
+  };
+
+  const doDeleteSprint = () => {
+    if (!target) return;
+    if (!window.confirm(`Delete sprint "${target.name}"? This cannot be undone.`)) return;
+    setError(null);
+    deleteSprint.mutate(target.id, {
+      onSuccess: () => onSelectSprint(undefined),
+      onError: (err) => setError(err instanceof ApiError ? err.message : 'Could not delete sprint'),
     });
   };
 
@@ -172,7 +195,29 @@ export function ProjectHeader({
                   </span>
                 </GhostButton>
               )}
+              {target && target.status !== 'active' && (
+                <button
+                  title="Delete sprint"
+                  aria-label="Delete sprint"
+                  onClick={doDeleteSprint}
+                  disabled={deleteSprint.isPending}
+                  className="rounded border border-border p-1.5 text-muted hover:bg-danger/10 hover:text-danger disabled:opacity-50"
+                >
+                  <Trash2 size={15} />
+                </button>
+              )}
             </>
+          )}
+          {mayManageMembers && (
+            <button
+              title="Delete project"
+              aria-label="Delete project"
+              onClick={doDeleteProject}
+              disabled={deleteProject.isPending}
+              className="rounded border border-border p-1.5 text-muted hover:bg-danger/10 hover:text-danger disabled:opacity-50"
+            >
+              <Trash2 size={15} />
+            </button>
           )}
         </div>
       </div>
@@ -211,6 +256,7 @@ export function ProjectHeader({
         <ProjectMembersDialog
           projectId={project.id}
           canManage={mayManageMembers}
+          isGlobalAdmin={perm.role === 'global_admin'}
           onClose={() => setMembersOpen(false)}
         />
       )}

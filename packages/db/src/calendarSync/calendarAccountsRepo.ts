@@ -69,6 +69,13 @@ export function calendarAccountsRepo(db: Db, workspaceId: string, userId: string
         .returning({ id: calendarAccounts.id });
       return rows.length > 0;
     },
+
+    /** Only one account per provider per user — call before create() on (re)connect. */
+    async deleteByProvider(provider: CalendarProvider): Promise<void> {
+      await db
+        .delete(calendarAccounts)
+        .where(and(own(), eq(calendarAccounts.provider, provider)));
+    },
   };
 }
 

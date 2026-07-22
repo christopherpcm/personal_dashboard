@@ -1,8 +1,11 @@
 /**
  * Settings → Members: list workspace members, change their role, and invite new
- * people by email. Admin-only (gated by the caller). Inviting creates a pending
- * invite that becomes a membership when that person first signs in; once they've
- * joined they can be added to individual projects from a project's Members panel.
+ * people by email. Visible to global_admin and project_admin (gated by the
+ * caller); only global_admin can change roles or invite someone as
+ * global_admin — `canManageRoles` controls that here, backend enforces both.
+ * Inviting creates a pending invite that becomes a membership when that
+ * person first signs in; once they've joined they can be added to individual
+ * projects from a project's Members panel.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -25,8 +28,12 @@ const ROLES: { id: WorkspaceRole; label: string }[] = [
 const selectClass =
   'h-8 rounded border border-border bg-canvas px-2 text-xs text-text focus:border-accent focus:outline-none';
 
-export function WorkspaceMembers() {
+export function WorkspaceMembers({ canManageRoles }: { canManageRoles: boolean }) {
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
+  // Project admins can invite + view, but only global admins may change
+  // roles or hand out global_admin — the backend enforces both; this just
+  // keeps the UI from offering controls that would fail.
+  const inviteRoles = canManageRoles ? ROLES : ROLES.filter((r) => r.id !== 'global_admin');
   const qc = useQueryClient();
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<WorkspaceRole>('member');
@@ -80,7 +87,7 @@ export function WorkspaceMembers() {
           aria-label="Invite role"
           className={selectClass}
         >
-          {ROLES.map((r) => (
+          {inviteRoles.map((r) => (
             <option key={r.id} value={r.id}>
               {r.label}
             </option>
@@ -111,19 +118,25 @@ export function WorkspaceMembers() {
               <p className="truncate text-sm text-text">{m.displayName?.trim() || m.email}</p>
               <p className="truncate text-xs text-muted">{m.email}</p>
             </div>
-            <select
-              value={m.role}
-              disabled={roleChange.isPending}
-              onChange={(e) => roleChange.mutate({ userId: m.userId, role: e.target.value as WorkspaceRole })}
-              aria-label={`Role for ${m.email}`}
-              className={selectClass}
-            >
-              {ROLES.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
+            {canManageRoles ? (
+              <select
+                value={m.role}
+                disabled={roleChange.isPending}
+                onChange={(e) => roleChange.mutate({ userId: m.userId, role: e.target.value as WorkspaceRole })}
+                aria-label={`Role for ${m.email}`}
+                className={selectClass}
+              >
+                {ROLES.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="text-xs text-muted">
+                {ROLES.find((r) => r.id === m.role)?.label ?? m.role}
+              </span>
+            )}
           </div>
         ))}
       </div>

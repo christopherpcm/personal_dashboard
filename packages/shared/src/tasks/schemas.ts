@@ -27,6 +27,8 @@ export const createTaskInput = z
     /** Home: personal list XOR project. Neither -> the caller's Inbox. */
     listId: z.uuid().optional(),
     projectId: z.uuid().optional(),
+    /** Promote this task to a subtask of another task in the same home (single-level). */
+    parentTaskId: z.uuid().optional(),
     descriptionMd: z.string().max(20_000).optional(),
     priority: taskPrioritySchema.optional(),
     dueAt: isoDateTime.optional(),
@@ -61,6 +63,8 @@ export const updateTaskInput = z
     repeatFrom: repeatFromSchema.optional(),
     /** Move to another personal list owned by the caller. */
     listId: z.uuid().optional(),
+    /** Re-parent (null detaches to top-level). Parent must share this task's home. */
+    parentTaskId: z.uuid().nullable().optional(),
     /** Replace the full tag set (owner-scoped tags only). */
     tagIds: z.array(z.uuid()).max(50).optional(),
     /** Wave 3: expected duration for auto-scheduling (minutes 1–1440; null = unsized). */
@@ -113,40 +117,6 @@ export const reorderInput = z
 export type ReorderInput = z.infer<typeof reorderInput>;
 
 export const occurrenceDateParam = isoDate;
-
-// ---------------------------------------------------------------------------
-// Subtasks & checklist items
-// ---------------------------------------------------------------------------
-
-export const createSubtaskInput = z.object({
-  title: z.string().trim().min(1).max(500),
-  parentSubtaskId: z.uuid().optional(),
-});
-export type CreateSubtaskInput = z.infer<typeof createSubtaskInput>;
-
-export const updateSubtaskInput = z
-  .object({
-    title: z.string().trim().min(1).max(500).optional(),
-    isDone: z.boolean().optional(),
-    parentSubtaskId: z.uuid().nullable().optional(),
-    sortOrder: z.number().finite().optional(),
-  })
-  .refine((v) => Object.keys(v).length > 0, { message: 'Empty patch' });
-export type UpdateSubtaskInput = z.infer<typeof updateSubtaskInput>;
-
-export const createChecklistItemInput = z.object({
-  text: z.string().trim().min(1).max(500),
-});
-export type CreateChecklistItemInput = z.infer<typeof createChecklistItemInput>;
-
-export const updateChecklistItemInput = z
-  .object({
-    text: z.string().trim().min(1).max(500).optional(),
-    isDone: z.boolean().optional(),
-    sortOrder: z.number().finite().optional(),
-  })
-  .refine((v) => Object.keys(v).length > 0, { message: 'Empty patch' });
-export type UpdateChecklistItemInput = z.infer<typeof updateChecklistItemInput>;
 
 // ---------------------------------------------------------------------------
 // Lists / folders / tags / filters (owner-scoped CRUD)

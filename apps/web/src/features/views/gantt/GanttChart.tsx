@@ -34,7 +34,7 @@ export type GanttCommit =
   | { kind: 'resize-start'; startDay: Date }
   | { kind: 'resize-end'; endDay: Date };
 
-const DAY_W = 34;
+const DAY_W = 70;
 const ROW_H = 36;
 const LABEL_W = 220;
 

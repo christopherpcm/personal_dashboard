@@ -27,28 +27,19 @@ export interface Task {
   /** Set on entries expanded from a recurring rule ("YYYY-MM-DD"). */
   occurrenceDate?: string;
   tagIds: string[];
-  subtasks: Subtask[];
-  checklist: ChecklistItem[];
+  /** Parent task id when this task is a subtask; null/undefined for top-level. */
+  parentTaskId?: string | null;
+  /** Number of subtasks (present on list + detail responses). */
+  subtaskCount?: number;
+  /** Number of completed subtasks (present on list + detail responses). */
+  subtaskDoneCount?: number;
+  /** Full subtask objects; only present on single-task GET responses. */
+  subtasks?: Task[];
   sortOrder: number;
   completedAt?: string;
   /** Set when the task sits in the Trash. */
   deletedAt?: string;
   createdAt: string;
-}
-
-export interface Subtask {
-  id: string;
-  title: string;
-  isDone: boolean;
-  parentSubtaskId?: string;
-  sortOrder: number;
-}
-
-export interface ChecklistItem {
-  id: string;
-  text: string;
-  isDone: boolean;
-  sortOrder: number;
 }
 
 export interface List {

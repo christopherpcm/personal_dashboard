@@ -10,31 +10,24 @@ import { Hono } from 'hono';
 import {
   batchTaskInput,
   can,
-  createChecklistItemInput,
-  createSubtaskInput,
   createTaskInput,
   isValidTimeZone,
   occurrenceDateParam,
   parseTaskView,
   rangeViewInput,
   reorderInput,
-  updateChecklistItemInput,
-  updateSubtaskInput,
   updateTaskInput,
 } from '@flowtick/shared';
 import {
+  isDateScopedView,
   publishEvent,
   taskRepo,
-  type ChecklistItemRow,
-  type SubtaskRow,
   type TaskRepo,
   type TaskViewEntry,
 } from '@flowtick/db';
 import { ApiError, parseBody } from '../errors';
 import type { AppDeps, AppEnv } from '../types';
 import type { Context } from 'hono';
-import { loadVisibleTask } from './projects/collab';
-import { requireCan, taskResource } from './projects/context';
 
 function repoFor(deps: Pick<AppDeps, 'db'>, c: Context<AppEnv>): TaskRepo {
   return taskRepo(deps.db, {
@@ -51,28 +44,6 @@ function assertCanManage(c: Context<AppEnv>): void {
   }
 }
 
-/**
- * Authorize a subtask/checklist write on task :id by the SAME rule that gates
- * the task itself (plan.md §4/§5):
- *   - personal-list task  -> the list owner only (loadVisibleTask 404s others);
- *   - project task        -> `task.editInProject` (assignee | creator | lead |
- *                            global_admin); a non-member 404s, a member who is
- *                            none of those 403s.
- * Returns the loaded task so callers avoid a second lookup.
- */
-async function assertCanEditTaskChildren(
-  deps: Pick<AppDeps, 'db'>,
-  c: Context<AppEnv>,
-  taskId: string,
-): Promise<void> {
-  const { task, projectCtx } = await loadVisibleTask(deps, c, taskId);
-  if (projectCtx) {
-    requireCan(c, 'task.editInProject', taskResource(projectCtx, task, c.get('user').id));
-  } else {
-    assertCanManage(c);
-  }
-}
-
 function tzOf(c: Context<AppEnv>): string {
   const tz = c.req.query('tz') ?? 'UTC';
   if (!isValidTimeZone(tz)) {
@@ -83,18 +54,28 @@ function tzOf(c: Context<AppEnv>): string {
 
 type TaskJson = TaskViewEntry & {
   tagIds: string[];
-  subtasks: SubtaskRow[];
-  checklist: ChecklistItemRow[];
+  subtaskCount: number;
+  subtaskDoneCount: number;
+  subtasks: TaskViewEntry[];
 };
 
-async function decorate(repo: TaskRepo, rows: TaskViewEntry[]): Promise<TaskJson[]> {
+async function decorate(
+  repo: TaskRepo,
+  rows: TaskViewEntry[],
+  opts: { nestSubtasks?: boolean } = {},
+): Promise<TaskJson[]> {
+  // Date-scoped views (today/next7/range) come back FLAT: a dated subtask is its
+  // own row, so we must NOT also nest it under its parent or it renders twice
+  // (see TaskGroup). Counts still populate; only the nested array is suppressed.
+  const nestSubtasks = opts.nestSubtasks ?? true;
   const ids = [...new Set(rows.map((r) => r.id))];
   const meta = await repo.meta(ids);
   return rows.map((r) => ({
     ...r,
     tagIds: meta.tagIds.get(r.id) ?? [],
-    subtasks: meta.subtasks.get(r.id) ?? [],
-    checklist: meta.checklist.get(r.id) ?? [],
+    subtaskCount: meta.subtaskCount.get(r.id) ?? 0,
+    subtaskDoneCount: meta.subtaskDoneCount.get(r.id) ?? 0,
+    subtasks: nestSubtasks ? (meta.subtasks.get(r.id) ?? []) : [],
   }));
 }
 
@@ -132,7 +113,9 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
     }
     const repo = repoFor(deps, c);
     const rows = await repo.view(parsed, opts);
-    return c.json({ tasks: await decorate(repo, rows) });
+    return c.json({
+      tasks: await decorate(repo, rows, { nestSubtasks: !isDateScopedView(parsed.kind) }),
+    });
   });
 
   // GET /v1/sidebar/counts — Today / Next 7 / Inbox / per-list/-project/-tag
@@ -253,61 +236,9 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json({ task });
   });
 
-  // Subtasks ----------------------------------------------------------------
-
-  app.post('/tasks/:id/subtasks', async (c) => {
-    await assertCanEditTaskChildren(deps, c, c.req.param('id'));
-    const input = await parseBody(c, createSubtaskInput);
-    const repo = repoFor(deps, c);
-    const subtask = await repo.createSubtask(c.req.param('id'), input);
-    await publishTask(c, 'updated', c.req.param('id'));
-    return c.json({ subtask }, 201);
-  });
-
-  app.patch('/tasks/:id/subtasks/:subtaskId', async (c) => {
-    await assertCanEditTaskChildren(deps, c, c.req.param('id'));
-    const patch = await parseBody(c, updateSubtaskInput);
-    const repo = repoFor(deps, c);
-    const subtask = await repo.updateSubtask(c.req.param('id'), c.req.param('subtaskId'), patch);
-    await publishTask(c, 'updated', c.req.param('id'));
-    return c.json({ subtask });
-  });
-
-  app.delete('/tasks/:id/subtasks/:subtaskId', async (c) => {
-    await assertCanEditTaskChildren(deps, c, c.req.param('id'));
-    const repo = repoFor(deps, c);
-    await repo.deleteSubtask(c.req.param('id'), c.req.param('subtaskId'));
-    await publishTask(c, 'updated', c.req.param('id'));
-    return c.body(null, 204);
-  });
-
-  // Checklist items ----------------------------------------------------------
-
-  app.post('/tasks/:id/checklist', async (c) => {
-    await assertCanEditTaskChildren(deps, c, c.req.param('id'));
-    const input = await parseBody(c, createChecklistItemInput);
-    const repo = repoFor(deps, c);
-    const item = await repo.createChecklistItem(c.req.param('id'), input.text);
-    await publishTask(c, 'updated', c.req.param('id'));
-    return c.json({ item }, 201);
-  });
-
-  app.patch('/tasks/:id/checklist/:itemId', async (c) => {
-    await assertCanEditTaskChildren(deps, c, c.req.param('id'));
-    const patch = await parseBody(c, updateChecklistItemInput);
-    const repo = repoFor(deps, c);
-    const item = await repo.updateChecklistItem(c.req.param('id'), c.req.param('itemId'), patch);
-    await publishTask(c, 'updated', c.req.param('id'));
-    return c.json({ item });
-  });
-
-  app.delete('/tasks/:id/checklist/:itemId', async (c) => {
-    await assertCanEditTaskChildren(deps, c, c.req.param('id'));
-    const repo = repoFor(deps, c);
-    await repo.deleteChecklistItem(c.req.param('id'), c.req.param('itemId'));
-    await publishTask(c, 'updated', c.req.param('id'));
-    return c.body(null, 204);
-  });
+  // Subtasks are now first-class task rows (tasks.parentTaskId): create a task
+  // with `parentTaskId` and it becomes a subtask; the old /subtasks and
+  // /checklist CRUD endpoints were removed with that redesign.
 
   return app;
 }

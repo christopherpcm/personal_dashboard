@@ -9,7 +9,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: flowtick
     ports:
-      - '5432:5432'
+      - '127.0.0.1:5432:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -31,8 +31,12 @@ services:
       COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:-}
       COGNITO_CLIENT_ID: ${COGNITO_CLIENT_ID:-}
       COGNITO_REGION: ${COGNITO_REGION:-}
+      # pnpm's deps-status check wants a TTY to confirm reinstalling
+      # node_modules (triggered by the volume-mounted src/ dirs below);
+      # CI=true makes it run non-interactively instead of aborting.
+      CI: 'true'
     ports:
-      - '8787:8080' # host 8787 -> container 8080 (8080 reserved on some Windows hosts)
+      - '127.0.0.1:8787:8080' # host 8787 -> container 8080 (8080 reserved on some Windows hosts); localhost-only
     volumes:
       - ./apps/api/src:/app/apps/api/src
       - ./packages/shared/src:/app/packages/shared/src
@@ -49,12 +53,17 @@ services:
     build:
       context: .
       target: dev
-    command: ['pnpm', '--filter', 'web', 'run', 'dev', '--', '--host']
+    command: ['pnpm', '--filter', 'web', 'run', 'dev']
     environment:
       VITE_COGNITO_AUTHORITY: ${VITE_COGNITO_AUTHORITY:-}
       VITE_COGNITO_CLIENT_ID: ${VITE_COGNITO_CLIENT_ID:-}
+      VITE_COGNITO_IDP_NAME: ${VITE_COGNITO_IDP_NAME:-}
+      # api's own localhost is unrelated to this container's — reach it via
+      # Docker's internal service DNS instead (see vite.config.ts).
+      API_PROXY_TARGET: http://api:8080
+      CI: 'true'
     ports:
-      - '5173:5173'
+      - '127.0.0.1:5173:5173' # localhost-only: crypto.subtle (PKCE) needs a secure context
     volumes:
       - ./apps/web:/app/apps/web
       - ./packages/shared/src:/app/packages/shared/src
@@ -65,7 +74,7 @@ services:
     image: adminer
     profiles: ['tools'] # optional DB GUI: docker compose --profile tools up
     ports:
-      - '8081:8080'
+      - '127.0.0.1:8081:8080'
     depends_on:
       - postgres
 

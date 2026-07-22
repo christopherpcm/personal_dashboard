@@ -144,51 +144,52 @@ export function ProfileMenu() {
                   {w.id === activeWorkspaceId && <Check size={14} className="shrink-0 text-accent" />}
                 </button>
               ))}
-              {creating ? (
-                <div className="px-4 py-2">
-                  <input
-                    autoFocus
-                    value={newName}
-                    placeholder="Workspace name"
-                    onChange={(e) => setNewName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') void submitNewWorkspace();
-                      if (e.key === 'Escape') {
-                        setCreating(false);
-                        setNewName('');
-                      }
-                    }}
-                    className="w-full rounded border border-border bg-canvas px-2 py-1 text-sm text-text outline-none focus:border-accent"
-                  />
-                  <div className="mt-2 flex justify-end gap-2">
-                    <button
-                      onClick={() => {
-                        setCreating(false);
-                        setNewName('');
+              {role === 'global_admin' &&
+                (creating ? (
+                  <div className="px-4 py-2">
+                    <input
+                      autoFocus
+                      value={newName}
+                      placeholder="Workspace name"
+                      onChange={(e) => setNewName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void submitNewWorkspace();
+                        if (e.key === 'Escape') {
+                          setCreating(false);
+                          setNewName('');
+                        }
                       }}
-                      className="rounded px-2 py-1 text-xs text-muted hover:text-text"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      onClick={() => void submitNewWorkspace()}
-                      disabled={!newName.trim() || busy}
-                      className="rounded bg-accent px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50"
-                    >
-                      {busy ? 'Creating…' : 'Create'}
-                    </button>
+                      className="w-full rounded border border-border bg-canvas px-2 py-1 text-sm text-text outline-none focus:border-accent"
+                    />
+                    <div className="mt-2 flex justify-end gap-2">
+                      <button
+                        onClick={() => {
+                          setCreating(false);
+                          setNewName('');
+                        }}
+                        className="rounded px-2 py-1 text-xs text-muted hover:text-text"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={() => void submitNewWorkspace()}
+                        disabled={!newName.trim() || busy}
+                        className="rounded bg-accent px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50"
+                      >
+                        {busy ? 'Creating…' : 'Create'}
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <button
-                  role="menuitem"
-                  onClick={() => setCreating(true)}
-                  className="flex w-full items-center gap-2.5 px-4 py-1.5 text-left text-sm text-accent hover:bg-surface-hover"
-                >
-                  <Plus size={15} className="shrink-0" />
-                  New workspace
-                </button>
-              )}
+                ) : (
+                  <button
+                    role="menuitem"
+                    onClick={() => setCreating(true)}
+                    className="flex w-full items-center gap-2.5 px-4 py-1.5 text-left text-sm text-accent hover:bg-surface-hover"
+                  >
+                    <Plus size={15} className="shrink-0" />
+                    New workspace
+                  </button>
+                ))}
             </div>
 
             {/* Projects you're in */}

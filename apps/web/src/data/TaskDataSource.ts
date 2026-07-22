@@ -1,12 +1,10 @@
 import type {
-  ChecklistItem,
   Filter,
   FilterRules,
   Folder,
   List,
   Priority,
   SidebarCounts,
-  Subtask,
   Tag,
   Task,
   TaskView,
@@ -48,14 +46,6 @@ export interface TaskDataSource {
   /** Drag-sort within a container (midpoint insertion server-side). */
   reorderTask(id: string, ref: { afterId?: string; beforeId?: string }): Promise<Task>;
 
-  createSubtask(taskId: string, title: string, parentSubtaskId?: string): Promise<Subtask>;
-  updateSubtask(taskId: string, subtaskId: string, patch: SubtaskPatch): Promise<Subtask>;
-  deleteSubtask(taskId: string, subtaskId: string): Promise<void>;
-
-  createChecklistItem(taskId: string, text: string): Promise<ChecklistItem>;
-  updateChecklistItem(taskId: string, itemId: string, patch: ChecklistPatch): Promise<ChecklistItem>;
-  deleteChecklistItem(taskId: string, itemId: string): Promise<void>;
-
   getLists(): Promise<List[]>;
   createList(input: { name: string; color?: string; emoji?: string; folderId?: string }): Promise<List>;
   updateList(id: string, patch: ListPatch): Promise<List>;
@@ -92,6 +82,8 @@ export interface CreateTaskInput {
   descriptionMd?: string;
   /** Wave 3: estimated duration in minutes. */
   durationMinutes?: number;
+  /** When set, creates the task as a subtask of the given parent. */
+  parentTaskId?: string | null;
 }
 
 export interface UpdateTaskPatch {
@@ -111,17 +103,8 @@ export interface UpdateTaskPatch {
   tagIds?: string[];
   /** Wave 3: expected duration for auto-scheduling (minutes 1–1440); null clears it. */
   durationMinutes?: number | null;
-}
-
-export interface SubtaskPatch {
-  title?: string;
-  isDone?: boolean;
-  parentSubtaskId?: string | null;
-}
-
-export interface ChecklistPatch {
-  text?: string;
-  isDone?: boolean;
+  /** Re-parent the task; null detaches it to top-level. */
+  parentTaskId?: string | null;
 }
 
 export interface ListPatch {

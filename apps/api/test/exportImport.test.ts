@@ -12,14 +12,14 @@ import { createPersonalTaskViaApi } from './notifyHelpers';
 const dbUrl = inject('dbUrl');
 
 interface ExportedTask {
+  id?: string;
   title: string;
   listName: string;
   status?: string;
   priority?: string;
   dueAt?: string | null;
   tags?: string[];
-  subtasks?: Array<{ title: string; isDone?: boolean }>;
-  checklist?: Array<{ text: string; isDone?: boolean }>;
+  parentTaskId?: string | null;
 }
 
 /** Reduce a task to the fields that must survive the round-trip. */
@@ -31,8 +31,6 @@ function essence(t: ExportedTask) {
     priority: t.priority ?? 'none',
     dueAt: t.dueAt ?? null,
     tags: [...(t.tags ?? [])].sort(),
-    subtasks: (t.subtasks ?? []).map((s) => ({ title: s.title, isDone: s.isDone ?? false })),
-    checklist: (t.checklist ?? []).map((c) => ({ text: c.text, isDone: c.isDone ?? false })),
   };
 }
 
@@ -69,25 +67,13 @@ describe.skipIf(!dbUrl)('export / import (integration)', () => {
       body: { name: 'urgent' },
     });
 
-    const t1 = await createPersonalTaskViaApi(base, actor, ws, {
+    await createPersonalTaskViaApi(base, actor, ws, {
       title: 'Quarterly report',
       listId,
       priority: 'high',
       dueAt: '2026-07-10T09:00:00.000Z',
       descriptionMd: 'Numbers + narrative',
       tagIds: [tagA.body.tag.id, tagB.body.tag.id],
-    });
-    await api(base, token, 'POST', `/v1/tasks/${t1.id}/subtasks`, {
-      workspaceId: ws,
-      body: { title: 'collect data' },
-    });
-    await api(base, token, 'POST', `/v1/tasks/${t1.id}/subtasks`, {
-      workspaceId: ws,
-      body: { title: 'write summary' },
-    });
-    await api(base, token, 'POST', `/v1/tasks/${t1.id}/checklist`, {
-      workspaceId: ws,
-      body: { text: 'spellcheck' },
     });
     await createPersonalTaskViaApi(base, actor, ws, { title: 'Inbox floater' }); // lands in Inbox
     const done = await createPersonalTaskViaApi(base, actor, ws, {
@@ -145,6 +131,49 @@ describe.skipIf(!dbUrl)('export / import (integration)', () => {
       doc.tags.map((t: { name: string }) => t.name).sort(),
     );
     expect(reExported.body.habits.map((h: { name: string }) => h.name)).toEqual(['Stretch']);
+  });
+
+  it('JSON round-trip: parent/child tasks re-link via parentTaskId in a fresh workspace', async () => {
+    const wsp = await createWorkspaceViaApi(base, token, 'parent-child ws');
+    const list = await api(base, token, 'POST', '/v1/lists', {
+      workspaceId: wsp,
+      body: { name: 'PC' },
+    });
+    const listId = list.body.list.id as string;
+    const parent = await createPersonalTaskViaApi(base, actor, wsp, {
+      title: 'Parent task',
+      listId,
+    });
+    const child = await createPersonalTaskViaApi(base, actor, wsp, {
+      title: 'Child task',
+      listId,
+      parentTaskId: parent.id,
+    });
+    expect(child.parentTaskId).toBe(parent.id);
+
+    const exported = await api(base, token, 'GET', '/v1/export?format=json', { workspaceId: wsp });
+    expect(exported.status).toBe(200);
+    const exTasks = exported.body.tasks as ExportedTask[];
+    const exParent = exTasks.find((t) => t.title === 'Parent task');
+    const exChild = exTasks.find((t) => t.title === 'Child task');
+    expect(exChild?.parentTaskId).toBe(exParent?.id); // export carries the parent link
+
+    // re-import into a brand-new workspace (ids are regenerated)
+    const wsp2 = await createWorkspaceViaApi(base, token, 'parent-child ws reborn');
+    const imported = await api(base, token, 'POST', '/v1/import', {
+      workspaceId: wsp2,
+      body: exported.body,
+    });
+    expect(imported.status).toBe(201);
+    expect(imported.body.imported.tasks).toBe(2);
+
+    const re = await api(base, token, 'GET', '/v1/export?format=json', { workspaceId: wsp2 });
+    const reTasks = re.body.tasks as ExportedTask[];
+    const reParent = reTasks.find((t) => t.title === 'Parent task');
+    const reChild = reTasks.find((t) => t.title === 'Child task');
+    // the child comes back pointing at the RE-IMPORTED parent's new id
+    expect(reChild?.parentTaskId).toBe(reParent?.id);
+    expect(reParent?.parentTaskId ?? null).toBeNull();
   });
 
   it('CSV export has the basic columns; CSV import recreates tasks/lists/tags', async () => {

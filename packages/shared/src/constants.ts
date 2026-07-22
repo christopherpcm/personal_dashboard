@@ -10,9 +10,6 @@ export const INBOX_LIST_NAME = 'Inbox';
 /** Attachment size cap (plan.md §0): 20 MB per file, stored in Postgres bytea. */
 export const ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024;
 
-/** Max subtask nesting depth (plan.md §6.1). */
-export const MAX_SUBTASK_DEPTH = 5;
-
 /** Stable machine-readable error codes used in the `{error:{code,message}}` envelope. */
 export const ERROR_CODES = [
   'unauthorized',

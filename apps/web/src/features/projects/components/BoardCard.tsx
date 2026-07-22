@@ -4,6 +4,7 @@
  */
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { ListChecks } from 'lucide-react';
 
 import type { ProjectMember, ProjectTask } from '../types';
 import { Avatar, PointsBadge, PriorityRing } from './ui';
@@ -44,6 +45,15 @@ export function BoardCard({
       </div>
       <div className="mt-2 flex items-center gap-2">
         <PointsBadge points={task.estimatePoints} />
+        {task.subtaskCount != null && task.subtaskCount > 0 && (
+          <span
+            title={`${task.subtaskDoneCount ?? 0}/${task.subtaskCount} subtasks done`}
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-muted"
+          >
+            <ListChecks size={12} className="shrink-0" />
+            {task.subtaskDoneCount ?? 0}/{task.subtaskCount}
+          </span>
+        )}
         <div className="ml-auto">
           {task.assigneeId ? (
             <Avatar

@@ -7,6 +7,7 @@ export interface PersonalTask {
   title: string;
   listId: string;
   dueAt: string | null;
+  parentTaskId: string | null;
 }
 
 export async function createPersonalTaskViaApi(

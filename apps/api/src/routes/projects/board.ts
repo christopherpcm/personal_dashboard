@@ -21,7 +21,13 @@ import {
   type TaskStatus,
   type WorkloadRowWire,
 } from '@flowtick/shared';
-import { publishEvent, type ProjectsScope, type SprintRow, type TaskRow } from '@flowtick/db';
+import {
+  publishEvent,
+  type ProjectsScope,
+  type SprintRow,
+  type TaskRow,
+  type TaskViewEntry,
+} from '@flowtick/db';
 import { ApiError, parseBody } from '../../errors';
 import type { AppDeps, AppEnv } from '../../types';
 import {
@@ -131,10 +137,9 @@ export function boardRoutes(deps: AppDeps): Hono<AppEnv> {
     const ctx = await loadProject(deps, c, c.req.param('id'));
     const sprint = await resolveSprint(ctx.scope, ctx.project.id, c.req.query('sprint'));
     const tasks = sprint ? await ctx.scope.tasks.forProject(ctx.project.id, sprint.id) : [];
-    const columns = Object.fromEntries(TASK_STATUSES.map((s) => [s, [] as TaskRow[]])) as Record<
-      TaskStatus,
-      TaskRow[]
-    >;
+    const columns = Object.fromEntries(
+      TASK_STATUSES.map((s) => [s, [] as TaskViewEntry[]]),
+    ) as Record<TaskStatus, TaskViewEntry[]>;
     for (const task of tasks) columns[task.status].push(task);
     return c.json({ sprint, columns });
   });
@@ -219,6 +224,7 @@ export function boardRoutes(deps: AppDeps): Hono<AppEnv> {
       descriptionMd: input.descriptionMd,
       priority: input.priority,
       status: input.status,
+      parentTaskId: input.parentTaskId ?? null,
       sprintId: input.sprintId ?? null,
       assigneeId,
       estimatePoints: input.estimatePoints,
@@ -242,19 +248,15 @@ export function boardRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json({ task }, 201);
   });
 
-  // GET /v1/projects/:id/tasks/:taskId — single task (panel refresh). Includes
-  // subtasks + checklist so the board detail panel reaches parity with the
-  // personal DetailPanel (the board/backlog list endpoints stay lean).
+  // GET /v1/projects/:id/tasks/:taskId — single task (panel refresh). The row
+  // from the repo already carries its subtasks + counts (single-level), so the
+  // board detail panel reaches parity with the personal DetailPanel.
   app.get('/projects/:id/tasks/:taskId', async (c) => {
     const ctx = await loadProject(deps, c, c.req.param('id'));
     const taskId = assertUuid(c.req.param('taskId'), 'Task');
     const task = await ctx.scope.tasks.byId(ctx.project.id, taskId);
     if (!task) throw new ApiError(404, 'not_found', 'Task not found');
-    const [subtasks, checklist] = await Promise.all([
-      ctx.scope.tasks.subtasksForTask(taskId),
-      ctx.scope.tasks.checklistForTask(taskId),
-    ]);
-    return c.json({ task: { ...task, subtasks, checklist } });
+    return c.json({ task });
   });
 
   // PATCH /v1/projects/:id/tasks/:taskId — field edits

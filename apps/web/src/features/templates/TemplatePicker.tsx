@@ -15,7 +15,6 @@ function summary(t: TaskTemplate): string {
   const p = t.payload;
   const bits: string[] = [];
   if (p.subtasks?.length) bits.push(`${p.subtasks.length} subtask${p.subtasks.length === 1 ? '' : 's'}`);
-  if (p.checklist?.length) bits.push(`${p.checklist.length} checklist`);
   if (p.tagNames?.length) bits.push(p.tagNames.map((n) => `#${n}`).join(' '));
   if (p.durationMinutes) bits.push(`${p.durationMinutes}m`);
   return bits.join(' · ');

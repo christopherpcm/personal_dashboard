@@ -1,5 +1,5 @@
 import { useSortable } from '@dnd-kit/sortable';
-import { Check, RotateCcw } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, CornerDownRight, ListTree, RotateCcw } from 'lucide-react';
 
 import { useRestoreTask, useToggleComplete } from '../../data/hooks';
 import type { List, Project, Task } from '../../data/types';
@@ -41,6 +41,10 @@ export function TaskRow({
   viewId,
   sortable = false,
   trashMode = false,
+  depth = 0,
+  expanded = false,
+  onToggleExpand,
+  parentTitle = null,
 }: {
   task: Task;
   lists: List[];
@@ -52,6 +56,14 @@ export function TaskRow({
   sortable?: boolean;
   /** Trash view: restore instead of complete. */
   trashMode?: boolean;
+  /** Indent depth (child rows render at depth 1). */
+  depth?: number;
+  /** Whether this parent's subtasks are currently revealed. */
+  expanded?: boolean;
+  /** Toggles the parent's subtask reveal; absent = no caret. */
+  onToggleExpand?: () => void;
+  /** For a standalone child row, the parent's title (renders a "↳ parent" tag). */
+  parentTitle?: string | null;
 }) {
   const selectedTaskId = useUiStore((s) => s.selectedTaskId);
   const selectTask = useUiStore((s) => s.selectTask);
@@ -71,6 +83,9 @@ export function TaskRow({
   });
 
   const done = task.status === 'done' || task.status === 'wontdo';
+  const subtaskCount = task.subtaskCount ?? 0;
+  const subtaskDoneCount = task.subtaskDoneCount ?? 0;
+  const showCaret = subtaskCount > 0 && !!onToggleExpand;
   const detailOpen = selectedTaskId === task.id;
   const selectionMode = !!listux?.active && selectionCount > 0;
   const listName = task.listId ? (lists.find((l) => l.id === task.listId)?.name ?? '') : '';
@@ -92,6 +107,7 @@ export function TaskRow({
           ? `translate3d(${Math.round(transform.x)}px, ${Math.round(transform.y)}px, 0)`
           : undefined,
         transition,
+        marginLeft: depth ? depth * 16 : undefined,
       }}
       {...attributes}
       {...listeners}
@@ -133,13 +149,47 @@ export function TaskRow({
           </button>
         ))}
 
-      <span
-        className={`min-w-0 flex-1 truncate text-[14px] ${
-          done || trashMode ? 'text-faint' : 'text-text'
-        } ${done ? 'line-through decoration-[#5C5C5C]' : ''}`}
-      >
-        {task.title}
-      </span>
+      {/* caret reveals the parent's embedded subtasks (list + backlog responses embed them) */}
+      {showCaret && (
+        <button
+          aria-label={expanded ? 'Collapse subtasks' : 'Expand subtasks'}
+          aria-expanded={expanded}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleExpand?.();
+          }}
+          className="flex h-4 w-4 shrink-0 items-center justify-center text-muted hover:text-text"
+        >
+          {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        </button>
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col justify-center">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span
+            className={`min-w-0 truncate text-[14px] ${
+              done || trashMode ? 'text-faint' : 'text-text'
+            } ${done ? 'line-through decoration-[#5C5C5C]' : ''}`}
+          >
+            {task.title}
+          </span>
+          {subtaskCount > 0 && (
+            <span
+              title={`${subtaskDoneCount}/${subtaskCount} subtasks`}
+              className="flex shrink-0 items-center gap-0.5 rounded-sm bg-surface-hover px-1 text-[11px] text-muted"
+            >
+              <ListTree size={11} />
+              {subtaskDoneCount}/{subtaskCount}
+            </span>
+          )}
+        </div>
+        {parentTitle && (
+          <span className="flex min-w-0 items-center gap-0.5 truncate text-[11px] text-faint">
+            <CornerDownRight size={10} className="shrink-0" />
+            {parentTitle}
+          </span>
+        )}
+      </div>
 
       <span className="flex shrink-0 items-center gap-2 text-xs">
         {/* "Hide Details" (view menu §10.4) suppresses the row meta. Project

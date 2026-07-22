@@ -150,18 +150,9 @@ export const exportQueryInput = z.object({
   format: z.enum(EXPORT_FORMATS).default('json'),
 });
 
-const importSubtaskSchema = z.object({
-  title: z.string().min(1).max(2000),
-  isDone: z.boolean().optional(),
-  sortOrder: z.number().optional(),
-});
-const importChecklistSchema = z.object({
-  text: z.string().min(1).max(2000),
-  isDone: z.boolean().optional(),
-  sortOrder: z.number().optional(),
-});
-
 export const importTaskSchema = z.object({
+  /** Original task id — used only to re-link parent/child on import (never reused as the new id). */
+  id: z.uuid().optional(),
   title: z.string().min(1).max(2000),
   descriptionMd: z.string().nullable().optional(),
   status: taskStatusSchema.optional(),
@@ -173,8 +164,8 @@ export const importTaskSchema = z.object({
   /** Name of the personal list this task belongs to (remapped on import). */
   listName: z.string().optional(),
   tags: z.array(z.string()).optional(),
-  subtasks: z.array(importSubtaskSchema).optional(),
-  checklist: z.array(importChecklistSchema).optional(),
+  /** Original parentTaskId — subtasks are ordinary tasks; re-linked via the id map on import. */
+  parentTaskId: z.uuid().nullable().optional(),
   sortOrder: z.number().optional(),
 });
 export type ImportTask = z.infer<typeof importTaskSchema>;

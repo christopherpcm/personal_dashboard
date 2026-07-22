@@ -16,37 +16,30 @@ import { format } from 'date-fns';
 import {
   Calendar as CalendarIcon,
   Check,
-  CheckSquare,
   Clock,
   CornerDownRight,
   Flag,
   ListTree,
-  Plus,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 
 import { ApiError } from '../../../lib/api/client';
+import { SubtaskSection } from '../../../components/detail/SubtaskSection';
 import { DatePickerPopover } from '../../views/DatePickerPopover';
 import { CopyLinkButton } from '../../tasklinks/CopyLinkButton';
 import {
   useAssignProjectTask,
   useComments,
   useCreateComment,
-  useProjectChecklistMutations,
-  useProjectSubtaskMutations,
+  useCreateProjectTask,
   useProjectTask,
   useUpdateProjectTask,
 } from '../hooks';
 import type { ProjectPermCtx, TaskPermCtx } from '../permissions';
 import { canAssign, canComment, canEditTask } from '../permissions';
-import type {
-  ProjectMember,
-  ProjectSubtask,
-  ProjectTaskPriority,
-  ProjectTaskStatus,
-} from '../types';
+import type { ProjectMember, ProjectTaskPriority, ProjectTaskStatus } from '../types';
 import { STATUS_LABELS, memberLabel } from '../types';
 import { AssigneePicker } from './AssigneePicker';
 import { CommentComposer } from './CommentComposer';
@@ -69,7 +62,6 @@ const PRIORITIES: { value: ProjectTaskPriority; label: string }[] = [
 ];
 
 const DURATION_CHIPS = [15, 30, 60, 120];
-const MAX_SUBTASK_DEPTH = 5;
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -89,92 +81,6 @@ function Section({ icon, label, children }: { icon: ReactNode; label: string; ch
       </div>
       {children}
     </div>
-  );
-}
-
-/** Small borderless input that commits on Enter/blur. */
-function InlineAdd({
-  placeholder,
-  onSubmit,
-  indent = 0,
-}: {
-  placeholder: string;
-  onSubmit: (value: string) => void;
-  indent?: number;
-}) {
-  const [value, setValue] = useState('');
-  const commit = () => {
-    const v = value.trim();
-    if (!v) return;
-    onSubmit(v);
-    setValue('');
-  };
-  return (
-    <div className="flex items-center gap-2" style={{ paddingLeft: indent }}>
-      <Plus size={13} className="shrink-0 text-faint" />
-      <input
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
-          if (e.key === 'Enter') commit();
-        }}
-        onBlur={commit}
-        placeholder={placeholder}
-        className="h-7 min-w-0 flex-1 bg-transparent text-sm text-text placeholder:text-faint focus:outline-none"
-      />
-    </div>
-  );
-}
-
-/** Round toggle used by subtasks/checklist rows. */
-function DoneDot({ done, disabled, onToggle }: { done: boolean; disabled?: boolean; onToggle: () => void }) {
-  return (
-    <button
-      aria-label={done ? 'Mark not done' : 'Mark done'}
-      disabled={disabled}
-      onClick={onToggle}
-      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
-        done ? 'border-[#4A4A4A] bg-[#3A3A3A]' : 'border-[#4A4A4A] hover:border-accent'
-      } ${disabled ? 'cursor-default' : ''}`}
-    >
-      {done && <Check size={10} className="text-[#8A8A8A]" />}
-    </button>
-  );
-}
-
-/** Editable row text: commits a rename on blur/Enter. */
-function EditableText({
-  value,
-  dimmed,
-  disabled,
-  onCommit,
-}: {
-  value: string;
-  dimmed: boolean;
-  disabled?: boolean;
-  onCommit: (next: string) => void;
-}) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  const commit = () => {
-    const v = draft.trim();
-    if (v && v !== value) onCommit(v);
-    else setDraft(value);
-  };
-  return (
-    <input
-      value={draft}
-      disabled={disabled}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-        if (e.key === 'Escape') setDraft(value);
-      }}
-      className={`h-6 min-w-0 flex-1 bg-transparent text-sm focus:outline-none disabled:cursor-default ${
-        dimmed ? 'text-faint line-through' : 'text-text'
-      }`}
-    />
   );
 }
 
@@ -236,32 +142,6 @@ function DurationEditor({
   );
 }
 
-interface SubtaskNode extends ProjectSubtask {
-  children: SubtaskNode[];
-  depth: number;
-}
-
-function buildSubtaskTree(subtasks: ProjectSubtask[]): SubtaskNode[] {
-  const nodes = new Map<string, SubtaskNode>();
-  for (const s of subtasks) nodes.set(s.id, { ...s, children: [], depth: 0 });
-  const roots: SubtaskNode[] = [];
-  for (const node of nodes.values()) {
-    const parent = node.parentSubtaskId ? nodes.get(node.parentSubtaskId) : undefined;
-    if (parent) parent.children.push(node);
-    else roots.push(node);
-  }
-  const flagDepth = (list: SubtaskNode[], depth: number) => {
-    for (const n of list) {
-      n.depth = depth;
-      n.children.sort((a, b) => a.sortOrder - b.sortOrder);
-      flagDepth(n.children, depth + 1);
-    }
-  };
-  roots.sort((a, b) => a.sortOrder - b.sortOrder);
-  flagDepth(roots, 0);
-  return roots;
-}
-
 function timeAgo(iso: string): string {
   const then = new Date(iso).getTime();
   const secs = Math.max(0, Math.round((Date.now() - then) / 1000));
@@ -288,6 +168,7 @@ export function BoardTaskPanel({
   perm,
   currentUserId,
   onClose,
+  onOpenTask,
 }: {
   projectId: string;
   taskId: string;
@@ -295,20 +176,20 @@ export function BoardTaskPanel({
   perm: ProjectPermCtx;
   currentUserId: string | undefined;
   onClose: () => void;
+  onOpenTask: (taskId: string) => void;
 }) {
   const { data: task, isLoading } = useProjectTask(projectId, taskId);
   const { data: comments } = useComments(taskId);
+  const { data: parentTask } = useProjectTask(projectId, task?.parentTaskId ?? null);
   const update = useUpdateProjectTask(projectId);
   const assign = useAssignProjectTask(projectId);
   const createComment = useCreateComment(taskId);
-  const subtaskOps = useProjectSubtaskMutations(projectId, taskId);
-  const checklistOps = useProjectChecklistMutations(projectId, taskId);
+  const createTask = useCreateProjectTask(projectId);
 
   const [title, setTitle] = useState('');
   const [desc, setDesc] = useState('');
   const [commentError, setCommentError] = useState<string | null>(null);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
-  const [addingSubtaskUnder, setAddingSubtaskUnder] = useState<string | null>(null);
 
   // Sync local editable fields when the task (re)loads.
   useEffect(() => {
@@ -317,10 +198,7 @@ export function BoardTaskPanel({
       setDesc(task.descriptionMd ?? '');
     }
     setDatePickerOpen(false);
-    setAddingSubtaskUnder(null);
   }, [task?.id, task?.title, task?.descriptionMd]);
-
-  const subtaskTree = useMemo(() => buildSubtaskTree(task?.subtasks ?? []), [task?.subtasks]);
 
   const taskCtx: TaskPermCtx | null = task
     ? {
@@ -346,60 +224,6 @@ export function BoardTaskPanel({
     }
   };
 
-  const renderSubtaskNode = (node: SubtaskNode): ReactNode => (
-    <li key={node.id}>
-      <div className="group/subtask flex items-center gap-2.5" style={{ paddingLeft: node.depth * 16 }}>
-        <DoneDot
-          done={node.isDone}
-          disabled={!mayEdit}
-          onToggle={() =>
-            subtaskOps.update.mutate({ subtaskId: node.id, patch: { isDone: !node.isDone } })
-          }
-        />
-        <EditableText
-          value={node.title}
-          dimmed={node.isDone}
-          disabled={!mayEdit}
-          onCommit={(title) => subtaskOps.update.mutate({ subtaskId: node.id, patch: { title } })}
-        />
-        {mayEdit && (
-          <span className="flex items-center gap-1.5 opacity-0 transition-opacity group-hover/subtask:opacity-100">
-            {node.depth < MAX_SUBTASK_DEPTH - 1 && (
-              <button
-                aria-label="Add nested subtask"
-                title="Add nested subtask"
-                onClick={() => setAddingSubtaskUnder(node.id)}
-                className="text-faint hover:text-accent"
-              >
-                <CornerDownRight size={13} />
-              </button>
-            )}
-            <button
-              aria-label="Delete subtask"
-              onClick={() => subtaskOps.remove.mutate(node.id)}
-              className="text-faint hover:text-overdue"
-            >
-              <X size={13} />
-            </button>
-          </span>
-        )}
-      </div>
-      {addingSubtaskUnder === node.id && mayEdit && (
-        <InlineAdd
-          placeholder="Nested subtask…"
-          indent={(node.depth + 1) * 16}
-          onSubmit={(title) => {
-            subtaskOps.create.mutate({ title, parentSubtaskId: node.id });
-            setAddingSubtaskUnder(null);
-          }}
-        />
-      )}
-      {node.children.length > 0 && (
-        <ul className="flex flex-col gap-1.5 pt-1.5">{node.children.map(renderSubtaskNode)}</ul>
-      )}
-    </li>
-  );
-
   return (
     <aside className="flex h-full w-[380px] shrink-0 animate-[slidein_.15s_ease-out] flex-col border-l border-border bg-surface">
       <div className="flex h-12 shrink-0 items-center justify-between border-b border-border px-5">
@@ -420,6 +244,16 @@ export function BoardTaskPanel({
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           {/* Title + description */}
           <div className="px-5 py-4">
+            {task.parentTaskId && parentTask && (
+              <button
+                onClick={() => onOpenTask(parentTask.id)}
+                className="mb-2 flex max-w-full items-center gap-1 truncate text-xs text-muted hover:text-accent"
+                title={parentTask.title}
+              >
+                <CornerDownRight size={12} className="shrink-0 rotate-180" />
+                <span className="truncate">{parentTask.title}</span>
+              </button>
+            )}
             <textarea
               value={title}
               disabled={!mayEdit}
@@ -464,13 +298,6 @@ export function BoardTaskPanel({
             </Row>
             <Row label="Assignee">
               <div className="flex items-center gap-2">
-                <AssigneePicker
-                  members={members}
-                  assigneeId={task.assigneeId}
-                  disabled={!mayAssign}
-                  onChange={(id) => assign.mutate({ taskId, assigneeId: id })}
-                  size={22}
-                />
                 <span className="text-sm text-muted">
                   {task.assigneeId
                     ? (members.find((m) => m.userId === task.assigneeId)
@@ -478,6 +305,13 @@ export function BoardTaskPanel({
                         : 'Assigned')
                     : 'Unassigned'}
                 </span>
+                <AssigneePicker
+                  members={members}
+                  assigneeId={task.assigneeId}
+                  disabled={!mayAssign}
+                  onChange={(id) => assign.mutate({ taskId, assigneeId: id })}
+                  size={22}
+                />
               </div>
             </Row>
             <Row label="Due date">
@@ -552,63 +386,17 @@ export function BoardTaskPanel({
             />
           </Section>
 
-          {/* Subtasks (nested to 5 levels) */}
+          {/* Subtasks (single level — each subtask is a full task) */}
           <Section icon={<ListTree size={13} />} label="Subtasks">
-            {subtaskTree.length > 0 && (
-              <ul className="mb-1.5 flex flex-col gap-1.5">{subtaskTree.map(renderSubtaskNode)}</ul>
-            )}
-            {mayEdit && (
-              <InlineAdd
-                placeholder="Add subtask"
-                onSubmit={(title) => subtaskOps.create.mutate({ title })}
-              />
-            )}
-            {!mayEdit && subtaskTree.length === 0 && (
-              <p className="text-xs text-faint">No subtasks.</p>
-            )}
-          </Section>
-
-          {/* Checklist */}
-          <Section icon={<CheckSquare size={13} />} label="Checklist">
-            {(task.checklist ?? []).length > 0 && (
-              <ul className="mb-1.5 flex flex-col gap-1.5">
-                {(task.checklist ?? []).map((c) => (
-                  <li key={c.id} className="group/check flex items-center gap-2.5">
-                    <DoneDot
-                      done={c.isDone}
-                      disabled={!mayEdit}
-                      onToggle={() =>
-                        checklistOps.update.mutate({ itemId: c.id, patch: { isDone: !c.isDone } })
-                      }
-                    />
-                    <EditableText
-                      value={c.text}
-                      dimmed={c.isDone}
-                      disabled={!mayEdit}
-                      onCommit={(text) => checklistOps.update.mutate({ itemId: c.id, patch: { text } })}
-                    />
-                    {mayEdit && (
-                      <button
-                        aria-label="Delete checklist item"
-                        onClick={() => checklistOps.remove.mutate(c.id)}
-                        className="text-faint opacity-0 transition-opacity hover:text-overdue group-hover/check:opacity-100"
-                      >
-                        <X size={13} />
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {mayEdit && (
-              <InlineAdd
-                placeholder="Add checklist item"
-                onSubmit={(text) => checklistOps.create.mutate(text)}
-              />
-            )}
-            {!mayEdit && (task.checklist ?? []).length === 0 && (
-              <p className="text-xs text-faint">No checklist items.</p>
-            )}
+            <SubtaskSection
+              subtasks={task.subtasks ?? []}
+              canEdit={mayEdit}
+              onCreate={(subtaskTitle) => createTask.mutate({ title: subtaskTitle, parentTaskId: task.id })}
+              onToggleDone={(id, done) =>
+                update.mutate({ taskId: id, patch: { status: done ? 'done' : 'open' } })
+              }
+              onOpenTask={(id) => onOpenTask(id)}
+            />
           </Section>
 
           {/* Comments */}

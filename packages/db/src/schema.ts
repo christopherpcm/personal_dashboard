@@ -284,6 +284,9 @@ export const tasks = pgTable(
     listId: uuid('list_id').references(() => lists.id, { onDelete: 'cascade' }),
     projectId: uuid('project_id').references(() => projects.id, { onDelete: 'cascade' }),
     sprintId: uuid('sprint_id').references(() => sprints.id, { onDelete: 'set null' }),
+    parentTaskId: uuid('parent_task_id').references((): AnyPgColumn => tasks.id, {
+      onDelete: 'cascade',
+    }),
     title: text('title').notNull(),
     descriptionMd: text('description_md'),
     status: taskStatusEnum('status').notNull().default('open'),
@@ -322,6 +325,7 @@ export const tasks = pgTable(
       t.status,
     ),
     index('tasks_ws_due_idx').on(t.workspaceId, t.dueAt),
+    index('tasks_parent_idx').on(t.parentTaskId),
   ],
 );
 
@@ -382,46 +386,6 @@ export const taskDependencies = pgTable(
   (t) => [
     primaryKey({ columns: [t.predecessorTaskId, t.successorTaskId] }),
     index('task_dependencies_ws_idx').on(t.workspaceId),
-  ],
-);
-
-export const subtasks = pgTable(
-  'subtasks',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    taskId: uuid('task_id')
-      .notNull()
-      .references(() => tasks.id, { onDelete: 'cascade' }),
-    workspaceId: uuid('workspace_id')
-      .notNull()
-      .references(() => workspaces.id, { onDelete: 'cascade' }),
-    title: text('title').notNull(),
-    isDone: boolean('is_done').notNull().default(false),
-    sortOrder: doublePrecision('sort_order').notNull().default(0),
-    parentSubtaskId: uuid('parent_subtask_id').references((): AnyPgColumn => subtasks.id, {
-      onDelete: 'cascade',
-    }),
-  },
-  (t) => [index('subtasks_task_idx').on(t.taskId), index('subtasks_ws_idx').on(t.workspaceId)],
-);
-
-export const checklistItems = pgTable(
-  'checklist_items',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    taskId: uuid('task_id')
-      .notNull()
-      .references(() => tasks.id, { onDelete: 'cascade' }),
-    workspaceId: uuid('workspace_id')
-      .notNull()
-      .references(() => workspaces.id, { onDelete: 'cascade' }),
-    text: text('text').notNull(),
-    isDone: boolean('is_done').notNull().default(false),
-    sortOrder: doublePrecision('sort_order').notNull().default(0),
-  },
-  (t) => [
-    index('checklist_items_task_idx').on(t.taskId),
-    index('checklist_items_ws_idx').on(t.workspaceId),
   ],
 );
 

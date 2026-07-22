@@ -203,6 +203,7 @@ function ProjectContent({ projectId }: { projectId: string }) {
           perm={perm}
           currentUserId={me?.id}
           onClose={() => setOpenTaskId(null)}
+          onOpenTask={setOpenTaskId}
         />
       )}
     </>
