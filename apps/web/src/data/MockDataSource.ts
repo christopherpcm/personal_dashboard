@@ -229,7 +229,16 @@ export class MockDataSource implements TaskDataSource {
   async getTask(id: string): Promise<Task | undefined> {
     await delay(20);
     const t = TASKS.find((x) => x.id === id);
-    return t ? { ...t } : undefined;
+    if (!t) return undefined;
+    // Assemble child tasks (single level) so the detail panel's Subtasks
+    // section is populated the same way the real API provides it.
+    const subtasks = TASKS.filter((x) => x.parentTaskId === id && !x.deletedAt).map((x) => ({
+      ...x,
+    }));
+    const subtaskDoneCount = subtasks.filter(
+      (x) => x.status === 'done' || x.status === 'wontdo',
+    ).length;
+    return { ...t, subtasks, subtaskCount: subtasks.length, subtaskDoneCount };
   }
 
   async createTask(input: CreateTaskInput): Promise<Task> {
@@ -244,6 +253,7 @@ export class MockDataSource implements TaskDataSource {
       tagIds: input.tagIds ?? [],
       descriptionMd: input.descriptionMd ?? '',
       durationMinutes: input.durationMinutes,
+      parentTaskId: input.parentTaskId ?? null,
       createdAt: iso(new Date()),
     });
     TASKS.unshift(task);
