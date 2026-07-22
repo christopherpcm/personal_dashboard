@@ -6,8 +6,9 @@ import { useCreateTemplate } from './useTemplates';
 
 /**
  * "Save as template" action for the DetailPanel: snapshots the open task's
- * title/description/priority/tags/subtasks/checklist/duration into an
- * owner-scoped template after prompting for a name.
+ * title/description/priority/tags/subtasks/duration into an owner-scoped
+ * template after prompting for a name. Subtasks are the task's child tasks
+ * (captured as titles) and are recreated via parentTaskId on apply.
  */
 export function SaveTemplateButton({ task, tags }: { task: Task; tags: Tag[] }) {
   const create = useCreateTemplate();
@@ -36,9 +37,9 @@ export function SaveTemplateButton({ task, tags }: { task: Task; tags: Tag[] }) 
           priority: task.priority !== 'none' ? task.priority : undefined,
           tagNames: tagNames.length > 0 ? tagNames : undefined,
           subtasks:
-            task.subtasks.length > 0 ? task.subtasks.map((s) => ({ title: s.title })) : undefined,
-          checklist:
-            task.checklist.length > 0 ? task.checklist.map((c) => ({ text: c.text })) : undefined,
+            task.subtasks && task.subtasks.length > 0
+              ? task.subtasks.map((s) => ({ title: s.title }))
+              : undefined,
           durationMinutes: task.durationMinutes ?? undefined,
         },
       },

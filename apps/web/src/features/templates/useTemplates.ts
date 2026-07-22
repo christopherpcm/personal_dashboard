@@ -44,8 +44,9 @@ export function useDeleteTemplate() {
 
 /**
  * Instantiate a template into a target list: creates the task, then its
- * subtasks/checklist, resolving tag NAMES to owner tag ids (creating any that
- * don't exist yet — the server dedupes case-insensitively).
+ * subtasks as child tasks (via parentTaskId), resolving tag NAMES to owner tag
+ * ids (creating any that don't exist yet — the server dedupes
+ * case-insensitively).
  */
 export function useInstantiateTemplate() {
   const ds = useDataSource();
@@ -67,8 +68,8 @@ export function useInstantiateTemplate() {
         durationMinutes: p.durationMinutes ?? undefined,
         tagIds: tagIds.length > 0 ? tagIds : undefined,
       });
-      for (const s of p.subtasks ?? []) await ds.createSubtask(task.id, s.title);
-      for (const c of p.checklist ?? []) await ds.createChecklistItem(task.id, c.text);
+      for (const s of p.subtasks ?? [])
+        await ds.createTask({ title: s.title, listId, parentTaskId: task.id });
       return task;
     },
     onSuccess: () => {
