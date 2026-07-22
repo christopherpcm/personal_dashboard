@@ -60,3 +60,31 @@ _Last updated: 2026-07-10 — **Waves 0–3 ALL COMPLETE and merged on `main`.**
      match the new domain.
 
 Repo is LOCAL-ONLY (no remote) — user pushes to their own GitHub themselves; never push.
+
+## Subtasks-as-tasks redesign (2026-07-22/23) — COMPLETE, on branch fix/docker-compose-dev-stack
+Subtasks are now full task rows via `tasks.parentTaskId` (self-FK, cascade),
+single-level nesting only. Old `subtasks`/`checklistItems` tables + all their
+CRUD/endpoints/client-hooks/types DROPPED. 12 commits (002f65c..cde2e3e).
+Spec: docs/superpowers/specs/2026-07-22-subtasks-as-tasks-design.md
+Plan: docs/superpowers/plans/2026-07-22-subtasks-as-tasks.md
+- Guard `assertValidParent` (packages/db/src/tasks/subtaskGuards.ts): single-level
+  (parent can't itself have a parent → 400) + same-home (workspace/list/project → 400),
+  missing parent → 404. Called on every set-parentTaskId path (taskRepo + projectsDb, create+update).
+- Children excluded from top-level list/board/backlog + all sidebar/workload counts
+  (parentTaskId IS NULL). EXCEPTION: date-scoped views (today/next7/range/calendar)
+  surface a dated child standalone with a "↳ parent" tag, returned FLAT (no nested
+  subtasks array) to avoid double-render; today/next7 badges count dated children to match.
+- Counts are top-level-only elsewhere. Cascade soft-delete hides children with parent
+  (restore does NOT cascade-restore — documented).
+- UI: shared SubtaskSection in both detail panels; collapse/expand + count badge in
+  list + project backlog; board card done/total badge (no child cards); calendar parent tag.
+- Migration 0003_flawless_pandemic.sql applied cleanly to local dev DB (verified: column
+  present, old tables gone, existing projects intact).
+- GATES GREEN: typecheck (4 pkgs) EXIT 0, lint EXIT 0, 428 tests pass (134 shared/35 db/259 api), web build OK.
+- Final whole-branch review done inline (subagent kept dropping on network); no Critical findings.
+- Fast-tracked: per-task LLM reviews consolidated into one final review; tasks batched by
+  compile-coupling. Two subagent stalls/API-drops recovered by resetting uncommitted work
+  and re-dispatching smaller (lesson: commit after each sub-task).
+- PENDING: authenticated UI click-through smoke test (blocked by MS SSO — user doing it
+  themselves). Branch NOT yet landed/merged — awaiting user decision on merge/PR/push.
+- Demo seed scripts (scripts/seed-*.ts) migrated to parentTaskId child tasks.
