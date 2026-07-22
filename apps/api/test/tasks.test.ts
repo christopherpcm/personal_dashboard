@@ -631,6 +631,48 @@ describe.skipIf(!dbUrl)('tasks (integration)', () => {
       expect(parentRow.subtaskCount).toBe(2);
       expect(parentRow.subtasks).toHaveLength(2);
     });
+
+    it('a dated subtask surfaces standalone in the today view, flat (no nested subtasks)', async () => {
+      // Parent has no due date; only the child is due today.
+      const parent = await createTask({ title: 'Trip prep', listId: subListId });
+      const child = await createTask({
+        title: 'Book flights',
+        listId: subListId,
+        parentTaskId: parent.id,
+        dueAt: at9(0),
+      });
+
+      const today = await api(base, tokenA, 'GET', '/v1/tasks?view=today&tz=UTC', {
+        workspaceId: ws,
+      });
+      // The child appears as its own top-level row; the undated parent does not.
+      expect(taskIds(today)).toContain(child.id);
+      expect(taskIds(today)).not.toContain(parent.id);
+      // Date-scoped views are FLAT: no returned row carries a nested subtasks array,
+      // so the personal-list UI can never double-render a dated child.
+      const rows = today.body.tasks as { subtasks: unknown[] }[];
+      expect(rows.every((t) => (t.subtasks ?? []).length === 0)).toBe(true);
+    });
+
+    it('a dated subtask stays nested (not top-level) in a non-date list view', async () => {
+      const parent = await createTask({ title: 'Move house', listId: subListId });
+      const child = await createTask({
+        title: 'Pack kitchen',
+        listId: subListId,
+        parentTaskId: parent.id,
+        dueAt: at9(0),
+      });
+
+      const list = await api(base, tokenA, 'GET', `/v1/tasks?view=list:${subListId}`, {
+        workspaceId: ws,
+      });
+      const view = list.body.tasks as { id: string; subtasks: { id: string }[] }[];
+      // The dated child is NOT its own top-level row here...
+      expect(view.some((t) => t.id === child.id)).toBe(false);
+      // ...it is nested under its parent instead.
+      const parentRow = view.find((t) => t.id === parent.id)!;
+      expect(parentRow.subtasks.map((s) => s.id)).toContain(child.id);
+    });
   });
 
   it('sidebar counts match the views', async () => {

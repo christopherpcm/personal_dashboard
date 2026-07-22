@@ -18,7 +18,13 @@ import {
   reorderInput,
   updateTaskInput,
 } from '@flowtick/shared';
-import { publishEvent, taskRepo, type TaskRepo, type TaskViewEntry } from '@flowtick/db';
+import {
+  isDateScopedView,
+  publishEvent,
+  taskRepo,
+  type TaskRepo,
+  type TaskViewEntry,
+} from '@flowtick/db';
 import { ApiError, parseBody } from '../errors';
 import type { AppDeps, AppEnv } from '../types';
 import type { Context } from 'hono';
@@ -53,7 +59,15 @@ type TaskJson = TaskViewEntry & {
   subtasks: TaskViewEntry[];
 };
 
-async function decorate(repo: TaskRepo, rows: TaskViewEntry[]): Promise<TaskJson[]> {
+async function decorate(
+  repo: TaskRepo,
+  rows: TaskViewEntry[],
+  opts: { nestSubtasks?: boolean } = {},
+): Promise<TaskJson[]> {
+  // Date-scoped views (today/next7/range) come back FLAT: a dated subtask is its
+  // own row, so we must NOT also nest it under its parent or it renders twice
+  // (see TaskGroup). Counts still populate; only the nested array is suppressed.
+  const nestSubtasks = opts.nestSubtasks ?? true;
   const ids = [...new Set(rows.map((r) => r.id))];
   const meta = await repo.meta(ids);
   return rows.map((r) => ({
@@ -61,7 +75,7 @@ async function decorate(repo: TaskRepo, rows: TaskViewEntry[]): Promise<TaskJson
     tagIds: meta.tagIds.get(r.id) ?? [],
     subtaskCount: meta.subtaskCount.get(r.id) ?? 0,
     subtaskDoneCount: meta.subtaskDoneCount.get(r.id) ?? 0,
-    subtasks: meta.subtasks.get(r.id) ?? [],
+    subtasks: nestSubtasks ? (meta.subtasks.get(r.id) ?? []) : [],
   }));
 }
 
@@ -99,7 +113,9 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
     }
     const repo = repoFor(deps, c);
     const rows = await repo.view(parsed, opts);
-    return c.json({ tasks: await decorate(repo, rows) });
+    return c.json({
+      tasks: await decorate(repo, rows, { nestSubtasks: !isDateScopedView(parsed.kind) }),
+    });
   });
 
   // GET /v1/sidebar/counts — Today / Next 7 / Inbox / per-list/-project/-tag

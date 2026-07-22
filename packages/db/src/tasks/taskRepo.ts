@@ -76,6 +76,18 @@ export interface TaskMeta {
   subtaskDoneCount: Map<string, number>;
 }
 
+/**
+ * The date-scoped views — the personal Today/Next-7 smart lists and the
+ * calendar/timeline `range` feed. Unlike every other view they surface a dated
+ * subtask standalone (its own dueAt lands in the window), so they must be
+ * returned FLAT: children come back as their own rows and no row carries a
+ * nested `subtasks` array (decorate() honors this). Every other view is
+ * top-level only with children nested under their parent.
+ */
+export function isDateScopedView(kind: ParsedTaskView['kind']): boolean {
+  return kind === 'today' || kind === 'next7' || kind === 'range';
+}
+
 export interface SidebarCountsResult {
   today: number;
   next7: number;
@@ -370,10 +382,18 @@ export function taskRepo(db: Db, scope: TaskScope) {
       }
     }
 
-    // Subtasks are full task rows but never surface as their own top-level
-    // entry — the parent carries them (see meta()). Board/detail surfaces load
-    // children explicitly; every list/smart/date view here is top-level only.
-    cond = and(cond, isNull(tasks.parentTaskId)) as SQL;
+    // Subtasks are full task rows. In the non-date views (inbox/list/project/
+    // tag/filter + smart/priority views) they never surface as their own entry —
+    // the parent carries them (see meta()) and the UI nests them via expand/
+    // collapse. Board/detail surfaces load children explicitly. The date-scoped
+    // views (today/next7/range — the calendar/timeline feed) are the exception:
+    // a subtask whose OWN dueAt lands in the window comes back as its own row/
+    // event. decorate() returns those views FLAT (empty `subtasks` arrays) so a
+    // dated child never renders twice — once nested under its parent, once
+    // standalone.
+    if (!isDateScopedView(parsed.kind)) {
+      cond = and(cond, isNull(tasks.parentTaskId)) as SQL;
+    }
 
     const rows = await db
       .select()
@@ -947,7 +967,8 @@ export function taskRepo(db: Db, scope: TaskScope) {
           .where(
             and(
               openScopedCond,
-              isNull(tasks.parentTaskId),
+              // Date views surface dated children standalone, so their badges
+              // count children too (no parentTaskId exclusion here).
               isNotNull(tasks.dueAt),
               lte(tasks.dueAt, win.endToday),
             ),
@@ -958,7 +979,6 @@ export function taskRepo(db: Db, scope: TaskScope) {
           .where(
             and(
               openScopedCond,
-              isNull(tasks.parentTaskId),
               isNotNull(tasks.dueAt),
               lte(tasks.dueAt, win.endNext7),
             ),
