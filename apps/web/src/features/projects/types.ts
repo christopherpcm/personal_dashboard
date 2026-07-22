@@ -53,25 +53,6 @@ export interface ApiSprint {
   status: SprintStatus;
 }
 
-/** A flat subtask row as returned for a project task's detail. */
-export interface ProjectSubtask {
-  id: string;
-  taskId: string;
-  title: string;
-  isDone: boolean;
-  sortOrder: number;
-  parentSubtaskId: string | null;
-}
-
-/** A checklist item row as returned for a project task's detail. */
-export interface ProjectChecklistItem {
-  id: string;
-  taskId: string;
-  text: string;
-  isDone: boolean;
-  sortOrder: number;
-}
-
 export interface ProjectTask {
   id: string;
   workspaceId: string;
@@ -90,9 +71,14 @@ export interface ProjectTask {
   sortOrder: number;
   createdBy: string;
   completedAt: string | null;
-  /** Only present on the single-task detail response (GET .../tasks/:taskId). */
-  subtasks?: ProjectSubtask[];
-  checklist?: ProjectChecklistItem[];
+  /** Parent task id when this task is a subtask; null for top-level. */
+  parentTaskId?: string | null;
+  /** Number of subtasks (present on list + detail responses). */
+  subtaskCount?: number;
+  /** Number of completed subtasks (present on list + detail responses). */
+  subtaskDoneCount?: number;
+  /** Full subtask objects; only present on the single-task detail response. */
+  subtasks?: ProjectTask[];
 }
 
 /** One card on the /projects overview page (GET /v1/projects/overview). */

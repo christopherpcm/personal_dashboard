@@ -2,10 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useDataSource } from './DataSourceContext';
 import type {
-  ChecklistPatch,
   CreateTaskInput,
   ListPatch,
-  SubtaskPatch,
   TagPatch,
   UpdateTaskPatch,
 } from './TaskDataSource';
@@ -165,91 +163,6 @@ export function useReorderTask() {
   return useMutation({
     mutationFn: ({ id, afterId, beforeId }: { id: string; afterId?: string; beforeId?: string }) =>
       ds.reorderTask(id, { afterId, beforeId }),
-    onSuccess: invalidate,
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Subtask / checklist mutations
-// ---------------------------------------------------------------------------
-
-export function useCreateSubtask() {
-  const ds = useDataSource();
-  const invalidate = useInvalidateTasks();
-  return useMutation({
-    mutationFn: ({
-      taskId,
-      title,
-      parentSubtaskId,
-    }: {
-      taskId: string;
-      title: string;
-      parentSubtaskId?: string;
-    }) => ds.createSubtask(taskId, title, parentSubtaskId),
-    onSuccess: invalidate,
-  });
-}
-
-export function useUpdateSubtask() {
-  const ds = useDataSource();
-  const invalidate = useInvalidateTasks();
-  return useMutation({
-    mutationFn: ({
-      taskId,
-      subtaskId,
-      patch,
-    }: {
-      taskId: string;
-      subtaskId: string;
-      patch: SubtaskPatch;
-    }) => ds.updateSubtask(taskId, subtaskId, patch),
-    onSuccess: invalidate,
-  });
-}
-
-export function useDeleteSubtask() {
-  const ds = useDataSource();
-  const invalidate = useInvalidateTasks();
-  return useMutation({
-    mutationFn: ({ taskId, subtaskId }: { taskId: string; subtaskId: string }) =>
-      ds.deleteSubtask(taskId, subtaskId),
-    onSuccess: invalidate,
-  });
-}
-
-export function useCreateChecklistItem() {
-  const ds = useDataSource();
-  const invalidate = useInvalidateTasks();
-  return useMutation({
-    mutationFn: ({ taskId, text }: { taskId: string; text: string }) =>
-      ds.createChecklistItem(taskId, text),
-    onSuccess: invalidate,
-  });
-}
-
-export function useUpdateChecklistItem() {
-  const ds = useDataSource();
-  const invalidate = useInvalidateTasks();
-  return useMutation({
-    mutationFn: ({
-      taskId,
-      itemId,
-      patch,
-    }: {
-      taskId: string;
-      itemId: string;
-      patch: ChecklistPatch;
-    }) => ds.updateChecklistItem(taskId, itemId, patch),
-    onSuccess: invalidate,
-  });
-}
-
-export function useDeleteChecklistItem() {
-  const ds = useDataSource();
-  const invalidate = useInvalidateTasks();
-  return useMutation({
-    mutationFn: ({ taskId, itemId }: { taskId: string; itemId: string }) =>
-      ds.deleteChecklistItem(taskId, itemId),
     onSuccess: invalidate,
   });
 }

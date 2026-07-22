@@ -316,62 +316,6 @@ export function useCreateComment(taskId: string) {
   });
 }
 
-/**
- * Subtask CRUD for a project task's detail panel. Invalidates the single-task
- * query (which carries the subtasks/checklist arrays) so the panel refreshes.
- */
-export function useProjectSubtaskMutations(projectId: string, taskId: string) {
-  const qc = useQueryClient();
-  const invalidate = () =>
-    void qc.invalidateQueries({ queryKey: projectKeys.task(projectId, taskId) });
-  const create = useMutation({
-    mutationFn: (input: { title: string; parentSubtaskId?: string }) =>
-      pApi.createSubtask(taskId, input),
-    onSuccess: invalidate,
-  });
-  const update = useMutation({
-    mutationFn: ({
-      subtaskId,
-      patch,
-    }: {
-      subtaskId: string;
-      patch: Parameters<typeof pApi.updateSubtask>[2];
-    }) => pApi.updateSubtask(taskId, subtaskId, patch),
-    onSuccess: invalidate,
-  });
-  const remove = useMutation({
-    mutationFn: (subtaskId: string) => pApi.deleteSubtask(taskId, subtaskId),
-    onSuccess: invalidate,
-  });
-  return { create, update, remove };
-}
-
-/** Checklist CRUD for a project task's detail panel (mirrors subtasks). */
-export function useProjectChecklistMutations(projectId: string, taskId: string) {
-  const qc = useQueryClient();
-  const invalidate = () =>
-    void qc.invalidateQueries({ queryKey: projectKeys.task(projectId, taskId) });
-  const create = useMutation({
-    mutationFn: (text: string) => pApi.createChecklistItem(taskId, text),
-    onSuccess: invalidate,
-  });
-  const update = useMutation({
-    mutationFn: ({
-      itemId,
-      patch,
-    }: {
-      itemId: string;
-      patch: Parameters<typeof pApi.updateChecklistItem>[2];
-    }) => pApi.updateChecklistItem(taskId, itemId, patch),
-    onSuccess: invalidate,
-  });
-  const remove = useMutation({
-    mutationFn: (itemId: string) => pApi.deleteChecklistItem(taskId, itemId),
-    onSuccess: invalidate,
-  });
-  return { create, update, remove };
-}
-
 export function useProjectMembersMutations(projectId: string) {
   const qc = useQueryClient();
   const invalidate = () => {
