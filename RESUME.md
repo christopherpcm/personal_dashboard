@@ -144,3 +144,21 @@ and shipped the Secrets Manager runtime provider (PR #5) so it can't recur.
   one unverified assumption.
 - **Phase 4 custom domain** flowtick.pcmtech.com: ACM cert + DNS→ALB + Cognito callbacks
   + APP_URL. App currently on fl-946e90da24da4bc1bf88f9dea9cef725.ecs.us-east-1.on.aws.
+
+## Custom domain + WAF (2026-07-24) — LIVE
+- **https://flowtick.pcmtech.com** live: ACM cert (us-east-1, DNS-validated) on the
+  Express ALB's :443 listener; listener host-header rule routes BOTH the custom domain
+  and the fl-*.ecs.us-east-1.on.aws host to the service. DNS: CNAME flowtick.pcmtech.com
+  → ecs-express-gateway-alb-b50d0657-1789792575.us-east-1.elb.amazonaws.com.
+  Cognito app client has the flowtick callback/logout URLs; frontend redirect is
+  origin-relative so no rebuild was needed. APP_URL=https://flowtick.pcmtech.com deployed.
+- **AWS WAFv2 web ACL `flowtick-waf`** (REGIONAL) associated with the ALB: AWS
+  CommonRuleSet + KnownBadInputs + AmazonIpReputationList + rate-limit 3000/5min per IP.
+- **Durability**: deploy.sh re-asserts the listener cert + host rule + WAF association on
+  every redeploy (gated on CUSTOM_DOMAIN / CUSTOM_DOMAIN_CERT_ARN / WAF_ACL_ARN) because
+  Express Mode owns the ALB and can reset listener config. VERIFIED: domain + WAF survived
+  a full redeploy. Pass these env vars to deploy/deploy.sh on every prod deploy:
+    CUSTOM_DOMAIN=flowtick.pcmtech.com
+    CUSTOM_DOMAIN_CERT_ARN=arn:aws:acm:us-east-1:357644040319:certificate/34813aa0-61e7-4cdf-afc8-fdff7eeeadab
+    WAF_ACL_ARN=arn:aws:wafv2:us-east-1:357644040319:regional/webacl/flowtick-waf/5a78b151-33ad-4c88-be96-9b619e132874
+- Email confirmed delivering (cross-account SES) from no-reply@flowtick.pcmtech.com.
