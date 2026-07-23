@@ -4,7 +4,12 @@ import {
   SSE_RETRY_MS,
   SSE_STREAM_MAX_MS,
 } from '@flowtick/shared';
-import { createDb, createSql, startWsEventListener } from '@flowtick/db';
+import {
+  createDb,
+  createSql,
+  startWsEventListener,
+  type SecretPasswordProvider,
+} from '@flowtick/db';
 import { createApp } from './app';
 import { createVerifier, type TokenVerifier } from './auth/verifier';
 import { SseHub } from './sse/hub';
@@ -25,6 +30,11 @@ export interface StartOptions {
   verifier?: TokenVerifier;
   cognito?: ApiEnv['cognito'];
   sse?: Partial<SseTimings>;
+  /**
+   * When set, the runtime pool sources its DB password from this provider
+   * (Secrets Manager) so RDS secret rotation is survived without a redeploy.
+   */
+  passwordProvider?: SecretPasswordProvider;
 }
 
 export interface RunningServer {
@@ -40,7 +50,11 @@ export interface RunningServer {
  * instances against one Postgres (fan-out over NOTIFY).
  */
 export async function startApiServer(options: StartOptions): Promise<RunningServer> {
-  const sql = createSql(options.databaseUrl);
+  const sql = createSql(
+    options.databaseUrl,
+    {},
+    options.passwordProvider ? { passwordProvider: options.passwordProvider } : {},
+  );
   const db = createDb(sql);
   const hub = new SseHub();
   const tickets = new TicketStore();

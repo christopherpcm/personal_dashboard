@@ -5,6 +5,7 @@ export type MembershipRow = typeof import('./schema').memberships.$inferSelect;
 export type InviteRow = typeof import('./schema').invites.$inferSelect;
 export type ListRow = typeof import('./schema').lists.$inferSelect;
 export * from './client';
+export * from './secretPassword';
 export * from './migrate';
 export * from './scopedDb';
 export * from './templatesDb';

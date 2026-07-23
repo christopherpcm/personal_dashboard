@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
+import type { SecretPasswordProvider } from './secretPassword';
 
 /** Fixed advisory-lock key for boot-time migrations ("FLOWTICK" -> arbitrary constant). */
 export const MIGRATION_LOCK_KEY = 727_442_137;
@@ -20,10 +21,17 @@ export function defaultMigrationsFolder(): string {
 export async function migrateWithLock(
   databaseUrl: string,
   migrationsFolder = defaultMigrationsFolder(),
+  passwordProvider?: SecretPasswordProvider,
 ): Promise<void> {
   // Dedicated single connection: advisory locks are session-scoped, so the
-  // lock/unlock pair MUST happen on the same connection the whole time.
-  const sql = postgres(databaseUrl, { max: 1, onnotice: () => undefined });
+  // lock/unlock pair MUST happen on the same connection the whole time. When a
+  // passwordProvider is supplied, the boot-time migration connection is also
+  // rotation-resilient (sources the password at connect time).
+  const sql = postgres(databaseUrl, {
+    max: 1,
+    onnotice: () => undefined,
+    ...(passwordProvider ? { password: () => passwordProvider.get() } : {}),
+  });
   try {
     await sql`select pg_advisory_lock(${MIGRATION_LOCK_KEY})`;
     try {

@@ -2,7 +2,11 @@
  * Boot (plan.md §13): acquire advisory lock -> run Drizzle migrate() ->
  * start the hono server (API + SSE + healthz + static frontend).
  */
-import { migrateWithLock } from '@flowtick/db';
+import {
+  createSecretPasswordProvider,
+  migrateWithLock,
+  type SecretPasswordProvider,
+} from '@flowtick/db';
 import { configureCalendarSync } from './calendarSync/config';
 import { startCalendarSyncJobs } from './calendarSync/jobs';
 import { loadEnv } from './env';
@@ -14,8 +18,24 @@ import { startApiServer } from './server';
 async function main(): Promise<void> {
   const env = loadEnv();
 
+  // DB password source: Secrets Manager (rotation-resilient) when DB_SECRET_ARN
+  // is set, else the static password baked into DATABASE_URL (current default).
+  let passwordProvider: SecretPasswordProvider | undefined;
+  if (env.dbSecretArn) {
+    const arnTail = env.dbSecretArn.slice(-12);
+    console.log(`[db] password source: Secrets Manager (…${arnTail})`);
+    passwordProvider = createSecretPasswordProvider({
+      secretArn: env.dbSecretArn,
+      region: env.dbSecretRegion ?? 'us-east-1',
+    });
+    // Warm the cache + validate reachability before we try to migrate/connect.
+    await passwordProvider.prime();
+  } else {
+    console.log('[db] password source: DATABASE_URL');
+  }
+
   console.log('[api] running migrations (advisory-locked)…');
-  await migrateWithLock(env.databaseUrl);
+  await migrateWithLock(env.databaseUrl, undefined, passwordProvider);
   console.log('[api] migrations up to date');
 
   const server = await startApiServer({
@@ -26,6 +46,7 @@ async function main(): Promise<void> {
     webDistDir: env.webDistDir,
     cognito: env.cognito,
     autoProvisionWorkspaceId: env.autoProvisionWorkspaceId,
+    ...(passwordProvider ? { passwordProvider } : {}),
   });
 
   console.log(`[api] listening on ${server.url} (healthz: ${server.url}/healthz)`);

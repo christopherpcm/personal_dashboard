@@ -46,6 +46,10 @@ AWS footprint is exactly **Cognito + App Runner + ECR** (runtime makes zero AWS 
   runtime to send transactional/notification email via Amazon SES — a deliberate,
   documented carve-out from the "no AWS SDKs at runtime" rule (env-gated: no
   `SES_REGION`/`EMAIL_FROM` → email is a silent no-op). No other AWS runtime calls.
+  **Also approved (same carve-out):** `@aws-sdk/client-secrets-manager` in
+  `packages/db` sources the DB password at runtime from Secrets Manager so
+  RDS-managed secret rotation survives without a redeploy (env-gated on
+  `DB_SECRET_ARN`; unset → static password from `DATABASE_URL`, unchanged).
 - Migrations: `drizzle-kit generate` in `packages/db`, applied at boot under an advisory
   lock. Keep them strictly additive.
 

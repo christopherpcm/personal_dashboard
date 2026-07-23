@@ -41,6 +41,18 @@ export interface SesEnv {
 
 export interface ApiEnv {
   databaseUrl: string;
+  /**
+   * Secrets Manager ARN holding the rotating DB password (JSON `{password}`).
+   * When set, the runtime pool + boot migration source the password from here
+   * so RDS-managed secret rotation no longer requires a redeploy.
+   */
+  dbSecretArn?: string;
+  /**
+   * Region for `dbSecretArn` lookups (default 'us-east-1'). Optional on the
+   * type so partial ApiEnv literals (e.g. the verifier config) still type;
+   * `loadEnv` always populates it.
+   */
+  dbSecretRegion?: string;
   port: number;
   isProd: boolean;
   appUrl: string;
@@ -114,6 +126,8 @@ export function loadEnv(env: NodeJS.ProcessEnv = process.env): ApiEnv {
 
   return {
     databaseUrl,
+    ...(env.DB_SECRET_ARN ? { dbSecretArn: env.DB_SECRET_ARN } : {}),
+    dbSecretRegion: env.DB_SECRET_REGION ?? 'us-east-1',
     // 8787 local default (8080 is often reserved on Windows); prod sets PORT=8080 explicitly.
     port: Number(env.PORT ?? 8787),
     isProd,
