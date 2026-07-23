@@ -112,3 +112,35 @@ plan: docs/superpowers/plans/2026-07-23-email-notifications.md.
   flowtick.pcmtech.com custom domain, and SES production access (to send to unverified
   recipients / leave the sandbox). Email stays dormant in prod until these land + the env
   vars are set. Branch NOT yet merged.
+
+## Email notifications + prod hardening (2026-07-24) — DEPLOYED to prod
+Merged to main + deployed: PR #2 (subtasks/permissions/calendar/ECS), #3 (CI fix),
+#4 (email notifications + cross-account SES), #5 (DB secret rotation resilience).
+Prod on ECS Express Mode service flowtick-4c6f (task def :9+), 458 tests green.
+
+- **Email (SES) LIVE, cross-account**: app (acct 357644040319) assumes
+  `arn:aws:iam::628316169362:role/flowtick-ses-sender` (env SES_ROLE_ARN) to send via
+  the org's production SES; pcmtech.com verified in us-east-1 (out of sandbox).
+  EMAIL_FROM=no-reply@flowtick.pcmtech.com (subdomain of verified pcmtech.com —
+  SEND NOT YET VERIFIED end-to-end; if SES rejects the subdomain, fall back to
+  no-reply@pcmtech.com — one env change + redeploy). 6 events wired; per-user prefs
+  in users.prefs.email + Settings UI + unsubscribe token endpoint.
+- **DB rotation resilience LIVE**: DB_SECRET_ARN set → app reads the RDS password from
+  Secrets Manager at runtime (~30s cached provider, postgres.js async password fn), so
+  RDS-managed rotation self-heals with no redeploy. Boot log confirmed:
+  `[db] password source: Secrets Manager (…a0ace-msbhrF)`. Task role
+  flowtick-ecs-task-role has secretsmanager:GetSecretValue on the RDS secret.
+
+### PROD INCIDENT 2026-07-24 (resolved) — root-caused + permanently fixed
+RDS master password auto-rotated (rds!db- managed secret) → static DATABASE_URL went
+stale → prod 503. Amplified by Express Mode CANARY + circuit-breaker/alarm rolling back
+to the equally-broken baseline. Fixed: refreshed password, broke the rollback loop
+(temporarily disabled CB+alarm, forced fresh task def, then RESTORED CB+alarm+minH=100),
+and shipped the Secrets Manager runtime provider (PR #5) so it can't recur.
+
+### STILL OPEN (both need the user)
+- **Email send-test**: log into prod, trigger an invite/assign; confirm delivery from
+  no-reply@flowtick.pcmtech.com (watch SES stats + task logs). Subdomain-from is the
+  one unverified assumption.
+- **Phase 4 custom domain** flowtick.pcmtech.com: ACM cert + DNS→ALB + Cognito callbacks
+  + APP_URL. App currently on fl-946e90da24da4bc1bf88f9dea9cef725.ecs.us-east-1.on.aws.
