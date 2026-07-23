@@ -105,5 +105,37 @@ else
   echo "Redeploy started for $SERVICE_ARN"
 fi
 
+# --- custom domain + WAF re-assertion (idempotent) --------------------------
+# Express Mode owns the ALB/listener; a redeploy can reset the listener's certs
+# and the host-header rule, and (defensively) we re-assert the WAF association.
+# Gated on CUSTOM_DOMAIN — unset → skipped entirely (base *.on.aws URL only).
+#   CUSTOM_DOMAIN=flowtick.pcmtech.com
+#   CUSTOM_DOMAIN_CERT_ARN=arn:aws:acm:...:certificate/...
+#   WAF_ACL_ARN=arn:aws:wafv2:...:regional/webacl/...   (optional)
+if [ -n "${CUSTOM_DOMAIN:-}" ]; then
+  echo "==> Re-asserting custom domain $CUSTOM_DOMAIN on the Express ALB"
+  ALB_ARN=$(aws elbv2 describe-load-balancers --region "$AWS_REGION" \
+    --query "LoadBalancers[?contains(LoadBalancerName,'ecs-express-gateway')].LoadBalancerArn|[0]" --output text)
+  LISTENER_ARN=$(aws elbv2 describe-listeners --region "$AWS_REGION" --load-balancer-arn "$ALB_ARN" \
+    --query "Listeners[?Port==\`443\`].ListenerArn|[0]" --output text)
+  if [ -n "${CUSTOM_DOMAIN_CERT_ARN:-}" ] && [ -n "$LISTENER_ARN" ] && [ "$LISTENER_ARN" != "None" ]; then
+    aws elbv2 add-listener-certificates --region "$AWS_REGION" --listener-arn "$LISTENER_ARN" \
+      --certificates CertificateArn="$CUSTOM_DOMAIN_CERT_ARN" >/dev/null 2>&1 || true
+    # ensure the forwarding rule's host-header includes BOTH the .on.aws host and the custom domain
+    RULE_ARN=$(aws elbv2 describe-rules --region "$AWS_REGION" --listener-arn "$LISTENER_ARN" \
+      --query "Rules[?Actions[0].Type=='forward'].RuleArn|[0]" --output text)
+    ONAWS_HOST=$(aws elbv2 describe-rules --region "$AWS_REGION" --listener-arn "$LISTENER_ARN" \
+      --query "Rules[?Actions[0].Type=='forward'].Conditions[0].HostHeaderConfig.Values[]" --output text | tr '\t' '\n' | grep 'on.aws' | head -1)
+    if [ -n "$RULE_ARN" ] && [ "$RULE_ARN" != "None" ]; then
+      aws elbv2 modify-rule --region "$AWS_REGION" --rule-arn "$RULE_ARN" \
+        --conditions "[{\"Field\":\"host-header\",\"HostHeaderConfig\":{\"Values\":[\"$ONAWS_HOST\",\"$CUSTOM_DOMAIN\"]}}]" >/dev/null 2>&1 || true
+    fi
+  fi
+  if [ -n "${WAF_ACL_ARN:-}" ] && [ -n "$ALB_ARN" ] && [ "$ALB_ARN" != "None" ]; then
+    aws wafv2 associate-web-acl --region "$AWS_REGION" --web-acl-arn "$WAF_ACL_ARN" --resource-arn "$ALB_ARN" >/dev/null 2>&1 || true
+  fi
+  echo "    custom domain + WAF re-asserted (best-effort)"
+fi
+
 echo "Done. After the first deploy, remember to also add the RDS security group inbound rule"
 echo "(PostgreSQL/5432 from this service's auto-created security group) if you haven't already."
