@@ -16,6 +16,10 @@ import {
 import { publishEvent } from '@flowtick/db';
 import { ApiError, parseBody } from '../../errors';
 import { requirePermission } from '../../middleware/workspace';
+import { sendPushToUser } from '../../notify/pushService';
+import { sendEmailToUser } from '../../notify/emailService';
+import { renderProjectAddedEmail } from '../../notify/emailTemplates';
+import { signUnsubscribeToken } from '../../notify/unsubscribeToken';
 import type { AppDeps, AppEnv } from '../../types';
 import { loadProject, pscope, requireCan } from './context';
 
@@ -205,18 +209,65 @@ export function projectCrudRoutes(deps: AppDeps): Hono<AppEnv> {
     }
     const added = await ctx.scope.members.add(ctx.project.id, input.userId);
     if (added) {
+      const actor = c.get('user');
+      const actorId = actor.id;
+      const workspaceId = c.get('workspaceId');
       await ctx.scope.activity.add({
         entityType: 'project',
         entityId: ctx.project.id,
-        actorId: c.get('user').id,
+        actorId,
         action: 'project.member_added',
         meta: { projectId: ctx.project.id, userId: input.userId },
       });
-      await publishEvent(deps.sql, c.get('workspaceId'), {
+      await publishEvent(deps.sql, workspaceId, {
         type: 'project.updated',
         entity: 'project',
         entityId: ctx.project.id,
       });
+
+      // Notify the newly-added user (unless they added themselves).
+      if (input.userId !== actorId) {
+        const notification = await ctx.scope.notifications.create({
+          userId: input.userId,
+          type: 'project.added',
+          payload: {
+            projectId: ctx.project.id,
+            projectName: ctx.project.name,
+            byUserId: actorId,
+          },
+        });
+        await publishEvent(deps.sql, workspaceId, {
+          type: 'notification.created',
+          entity: 'notification',
+          entityId: notification.id,
+        });
+        // Push + email are best-effort: a delivery failure must never 500 the
+        // member add (both services are also internally no-throw, but the
+        // guard keeps that contract local). appUrl resolves like board.ts (§7.5).
+        try {
+          const appUrl = process.env.APP_URL ?? 'http://localhost:5173';
+          const projectPath = `/project/${ctx.project.id}`;
+          const addedByName = actor.displayName ?? actor.email;
+          await sendPushToUser(deps.db, input.userId, {
+            title: 'Added to a project',
+            body: ctx.project.name,
+            url: projectPath,
+            tag: `project-added-${ctx.project.id}`,
+          });
+          await sendEmailToUser(deps.db, input.userId, {
+            ...renderProjectAddedEmail({
+              projectName: ctx.project.name,
+              adderName: addedByName,
+              appUrl,
+              projectPath,
+              unsubscribeUrl: `${appUrl}/v1/notify/unsubscribe?token=${signUnsubscribeToken(input.userId, 'projectAdds')}`,
+            }),
+            category: 'projectAdds',
+          });
+        } catch (err) {
+          console.error('[project.members.add] push/email delivery failed:', err);
+        }
+      }
     }
     return c.json({ member: { projectId: ctx.project.id, userId: input.userId } }, added ? 201 : 200);
   });

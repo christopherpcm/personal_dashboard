@@ -6,6 +6,7 @@ import { migrateWithLock } from '@flowtick/db';
 import { configureCalendarSync } from './calendarSync/config';
 import { startCalendarSyncJobs } from './calendarSync/jobs';
 import { loadEnv } from './env';
+import { configureUnsubscribeSecret } from './notify/unsubscribeToken';
 import { startNotifyJobs } from './jobs/notifyJobs';
 import { startStatsScheduler } from './jobs/scheduler';
 import { startApiServer } from './server';
@@ -39,6 +40,9 @@ async function main(): Promise<void> {
       appUrl: env.calendarSync.appUrl,
     });
   }
+
+  // Email unsubscribe links: HMAC secret (dormant/400s until UNSUBSCRIBE_SECRET is set).
+  configureUnsubscribeSecret(env.unsubscribeSecret);
 
   const stopStatsScheduler = startStatsScheduler(server.deps);
   startNotifyJobs({ sql: server.deps.sql, db: server.deps.db });

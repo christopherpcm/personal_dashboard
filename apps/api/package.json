@@ -10,6 +10,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@aws-sdk/client-sesv2": "^3.1092.0",
+    "@aws-sdk/credential-providers": "^3.1092.0",
     "@flowtick/db": "workspace:*",
     "@flowtick/shared": "workspace:*",
     "@hono/node-server": "^1.19.14",

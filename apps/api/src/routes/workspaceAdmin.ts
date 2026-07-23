@@ -7,6 +7,8 @@ import { createInviteInput, updateMemberRoleInput } from '@flowtick/shared';
 import { findUserByEmail, publishEvent } from '@flowtick/db';
 import { ApiError, parseBody } from '../errors';
 import { assertPathWorkspaceMatches, requirePermission } from '../middleware/workspace';
+import { sendEmailToAddress } from '../notify/emailService';
+import { renderInviteEmail } from '../notify/emailTemplates';
 import type { AppDeps, AppEnv } from '../types';
 
 export function workspaceAdminRoutes(deps: AppDeps): Hono<AppEnv> {
@@ -56,6 +58,27 @@ export function workspaceAdminRoutes(deps: AppDeps): Hono<AppEnv> {
       entity: 'invite',
       entityId: created.id,
     });
+    // Invite email is transactional (email-only — the recipient has no user row
+    // yet, so per-user prefs don't apply) and best-effort: a delivery failure
+    // must never 500 the invite. sendEmailToAddress is itself no-throw, but the
+    // guard keeps that contract local. appUrl resolves like notifyJobs (§6.5);
+    // the app matches open invites to the verified email at login, so the app
+    // root / login page is the correct accept URL.
+    try {
+      const appUrl = process.env.APP_URL ?? 'http://localhost:5173';
+      const actor = c.get('user');
+      const workspace = await scoped.workspace.get();
+      await sendEmailToAddress(
+        input.email,
+        renderInviteEmail({
+          workspaceName: workspace?.name ?? 'your workspace',
+          inviterName: actor.displayName ?? actor.email,
+          acceptUrl: appUrl,
+        }),
+      );
+    } catch (err) {
+      console.error('[invite] email delivery failed:', err);
+    }
     return c.json({ invite: created }, 201);
   });
 

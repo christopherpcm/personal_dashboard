@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { createSql } from '@flowtick/db';
 import type { Sql } from '@flowtick/db';
 import type { RunningServer } from '../src/server';
+import { configureEmailService, resetEmailService } from '../src/notify/emailService';
 import { api, issueTicket, SseTestClient, startTestServer } from './helpers';
 import {
   addMemberViaApi,
@@ -455,5 +456,61 @@ describe.skipIf(!dbUrl)('sprint board (integration)', () => {
       (w: { assigneeId: string | null }) => w.assigneeId === null,
     );
     expect(unassigned.total).toBe(1);
+  });
+
+  it('EMAIL: assigning to another member emails + notifies them; self-assign does neither', async () => {
+    const sent: Array<{ to: string; subject: string }> = [];
+    configureEmailService({
+      region: 'x',
+      fromAddress: 'noreply@x',
+      send: async (msg) => {
+        sent.push({ to: msg.to, subject: msg.subject });
+        return { ok: true };
+      },
+    });
+    try {
+      const task = await createProjectTaskViaApi(base, fx.lead, fx.ws, projectId, {
+        title: 'email on assign',
+        sprintId,
+      });
+
+      // lead assigns the member (another user) -> notification + email
+      const ok = await api(
+        base,
+        fx.lead.token,
+        'POST',
+        `/v1/projects/${projectId}/tasks/${task.id}/assign`,
+        { workspaceId: fx.ws, body: { assigneeId: fx.member.id } },
+      );
+      expect(ok.status).toBe(200);
+
+      const rows = await sql`
+        select id from notifications
+        where workspace_id = ${fx.ws} and user_id = ${fx.member.id} and type = 'task.assigned'
+          and payload->>'taskId' = ${task.id}
+      `;
+      expect(rows.length).toBe(1);
+      expect(sent.filter((m) => m.to === fx.member.email)).toHaveLength(1);
+
+      // self-assign (assignee === actor) -> neither notification nor email
+      const before = sent.length;
+      const selfAssign = await api(
+        base,
+        fx.lead.token,
+        'POST',
+        `/v1/projects/${projectId}/tasks/${task.id}/assign`,
+        { workspaceId: fx.ws, body: { assigneeId: fx.lead.id } },
+      );
+      expect(selfAssign.status).toBe(200);
+      const selfRows = await sql`
+        select id from notifications
+        where workspace_id = ${fx.ws} and user_id = ${fx.lead.id} and type = 'task.assigned'
+          and payload->>'taskId' = ${task.id}
+      `;
+      expect(selfRows.length).toBe(0);
+      expect(sent.length).toBe(before);
+    } finally {
+      resetEmailService();
+    }
   });
 });

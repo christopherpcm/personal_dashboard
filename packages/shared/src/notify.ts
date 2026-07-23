@@ -15,8 +15,85 @@ const isoDateTime = z.iso.datetime({ offset: true });
 // ---------------------------------------------------------------------------
 
 /** Notification `type` values written across the app (bell fan-in). */
-export const NOTIFICATION_TYPES = ['mention', 'task.assigned', 'reminder', 'digest'] as const;
+export const NOTIFICATION_TYPES = [
+  'mention',
+  'task.assigned',
+  'reminder',
+  'digest',
+  'project.added',
+  'invite',
+] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+// ---------------------------------------------------------------------------
+// Email notification preferences (persisted server-side in users.prefs.email)
+// ---------------------------------------------------------------------------
+
+/**
+ * Per-user email delivery toggles. `enabled` is the master switch; the rest are
+ * per-event opt-outs. All default true (email on for everything once configured).
+ */
+export interface EmailPrefs {
+  /** Master switch for all (non-transactional) email delivery. */
+  enabled: boolean;
+  reminders: boolean;
+  digest: boolean;
+  assignments: boolean;
+  mentions: boolean;
+  projectAdds: boolean;
+}
+
+export const DEFAULT_EMAIL_PREFS: EmailPrefs = {
+  enabled: true,
+  reminders: true,
+  digest: true,
+  assignments: true,
+  mentions: true,
+  projectAdds: true,
+};
+
+/**
+ * Wire schema for a full EmailPrefs blob (the shape sent by the Settings UI on
+ * PATCH /v1/me/prefs under the `email` key). All fields required — the client
+ * always sends the complete, normalized object so the shallow top-level merge in
+ * `mergeUserPrefs` replaces `email` wholesale without dropping toggles.
+ */
+export const emailPrefsSchema = z.object({
+  enabled: z.boolean(),
+  reminders: z.boolean(),
+  digest: z.boolean(),
+  assignments: z.boolean(),
+  mentions: z.boolean(),
+  projectAdds: z.boolean(),
+});
+
+/**
+ * Defensively normalize whatever sits under `users.prefs.email` into a complete,
+ * valid EmailPrefs. Tolerant of shape: accepts either the whole prefs object
+ * (`{ email: {...} }`) or the email sub-object directly. Only boolean fields are
+ * coerced; anything else (junk/legacy) falls back to the default. Never throws.
+ */
+export function normalizeEmailPrefs(raw: unknown): EmailPrefs {
+  const source =
+    raw && typeof raw === 'object' && 'email' in raw
+      ? (raw as { email: unknown }).email
+      : raw;
+  if (!source || typeof source !== 'object') return { ...DEFAULT_EMAIL_PREFS };
+
+  const r = source as Record<string, unknown>;
+  const d = DEFAULT_EMAIL_PREFS;
+  const pick = (key: keyof EmailPrefs): boolean =>
+    typeof r[key] === 'boolean' ? (r[key] as boolean) : d[key];
+
+  return {
+    enabled: pick('enabled'),
+    reminders: pick('reminders'),
+    digest: pick('digest'),
+    assignments: pick('assignments'),
+    mentions: pick('mentions'),
+    projectAdds: pick('projectAdds'),
+  };
+}
 
 /** Wire shape returned by GET /v1/notifications (enriched with actor info). */
 export interface NotificationDto {
@@ -67,7 +144,8 @@ export interface ReminderDto {
   id: string;
   taskId: string;
   remindAt: string;
-  channel: 'inapp' | 'push';
+  // Mirrors the DB `reminderChannelEnum` (email added with the email-notifications feature).
+  channel: 'inapp' | 'push' | 'email';
   offsetMinutes: number | null;
   dispatchedAt: string | null;
 }

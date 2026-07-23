@@ -76,11 +76,17 @@ SERVICE_ARN=$(aws ecs describe-services --region "$AWS_REGION" --cluster "$CLUST
   --query "services[?status=='ACTIVE'].serviceArn | [0]" --output text 2>/dev/null || true)
 
 if [ -z "$SERVICE_ARN" ] || [ "$SERVICE_ARN" = "None" ]; then
+  # TASK_ROLE_ARN (optional): the IN-APP identity the container runs as — needed
+  # for cross-account SES (the task assumes the SES account's send role). Unset
+  # → no task role (app makes no other AWS calls). NOTE: for an ALREADY-created
+  # service, the task role must be set on the task definition (console/CLI) —
+  # this flag only applies at first create.
   aws ecs create-express-gateway-service --region "$AWS_REGION" \
     --service-name "$APP_NAME" \
     --cluster "$CLUSTER" \
     --execution-role-arn "$EXECUTION_ROLE_ARN" \
     --infrastructure-role-arn "$INFRASTRUCTURE_ROLE_ARN" \
+    ${TASK_ROLE_ARN:+--task-role-arn "$TASK_ROLE_ARN"} \
     --health-check-path /healthz \
     --cpu 256 --memory 512 \
     --scaling-target minTaskCount=1,maxTaskCount=1 \

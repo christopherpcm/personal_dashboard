@@ -29,6 +29,14 @@ import {
   type Sql,
 } from '@flowtick/db';
 import { configurePushService, sendPushToUser } from '../notify/pushService';
+import { configureEmailService, sendEmailToUser } from '../notify/emailService';
+import { renderReminderEmail, renderDigestEmail } from '../notify/emailTemplates';
+import { signUnsubscribeToken } from '../notify/unsubscribeToken';
+
+/** Resolve the SPA base URL the same way apps/api/src/env.ts does. */
+function resolveAppUrl(): string {
+  return process.env.APP_URL ?? 'http://localhost:5173';
+}
 
 export interface NotifyJobDeps {
   sql: Sql;
@@ -55,6 +63,7 @@ export async function runReminderDispatch(
   const claimed = await claimDueReminders(db, now);
   if (claimed.length === 0) return { claimed: 0, notified: 0 };
 
+  const appUrl = resolveAppUrl();
   const targets = await resolveReminderTargets(db, claimed);
   let notified = 0;
   for (const t of targets) {
@@ -86,6 +95,18 @@ export async function runReminderDispatch(
         tag: `reminder-${t.reminder.id}`,
       });
     }
+    // Email delivery is governed by the user's email prefs (NOT the reminder
+    // channel, which only governs push); the service no-ops when email is
+    // disabled or the user's `reminders` toggle is off. Never throws.
+    await sendEmailToUser(db, t.recipientId, {
+      ...renderReminderEmail({
+        taskTitle: t.taskTitle,
+        appUrl,
+        taskPath: t.projectId ? `/project/${t.projectId}` : `/today?task=${t.taskId}`,
+        unsubscribeUrl: `${appUrl}/v1/notify/unsubscribe?token=${signUnsubscribeToken(t.recipientId, 'reminders')}`,
+      }),
+      category: 'reminders',
+    });
   }
   return { claimed: claimed.length, notified };
 }
@@ -100,6 +121,7 @@ export interface DigestResult {
 
 export async function runDailyDigest({ sql, db }: NotifyJobDeps, now = new Date()): Promise<DigestResult> {
   const repo = digestRepo(db);
+  const appUrl = resolveAppUrl();
   const dayStart = new Date(now);
   dayStart.setHours(0, 0, 0, 0);
   const dayEnd = new Date(dayStart);
@@ -133,6 +155,16 @@ export async function runDailyDigest({ sql, db }: NotifyJobDeps, now = new Date(
       body: `${counts.dueToday} due today · ${counts.overdue} overdue`,
       url: '/today',
       tag: `digest-${notification.id}`,
+    });
+    // Email governed by the user's `digest` toggle (service no-ops otherwise).
+    await sendEmailToUser(db, cand.userId, {
+      ...renderDigestEmail({
+        dueToday: counts.dueToday,
+        overdue: counts.overdue,
+        appUrl,
+        unsubscribeUrl: `${appUrl}/v1/notify/unsubscribe?token=${signUnsubscribeToken(cand.userId, 'digest')}`,
+      }),
+      category: 'digest',
     });
   }
   return { sent };
@@ -228,6 +260,15 @@ export function startNotifyJobs(deps: NotifyJobDeps): { stop: () => void } {
     vapidPublicKey: process.env.VAPID_PUBLIC_KEY,
     vapidPrivateKey: process.env.VAPID_PRIVATE_KEY,
     vapidSubject: process.env.VAPID_SUBJECT,
+  });
+
+  // SES config from env: missing SES_REGION/EMAIL_FROM -> email silently
+  // disabled (the service handles that), exactly like push without VAPID keys.
+  configureEmailService({
+    region: process.env.SES_REGION,
+    fromAddress: process.env.EMAIL_FROM,
+    replyTo: process.env.EMAIL_REPLY_TO,
+    roleArn: process.env.SES_ROLE_ARN,
   });
 
   const guard =

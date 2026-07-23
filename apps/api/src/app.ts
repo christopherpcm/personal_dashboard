@@ -10,6 +10,7 @@ import { devLoginRoutes } from './routes/devLogin';
 import { eventStreamRoute, eventTicketRoutes } from './routes/events';
 import { listRoutes } from './routes/lists';
 import { notifyRoutes } from './routes/notify';
+import { unsubscribeRoute } from './routes/notify/unsubscribe';
 import { phase5Routes } from './routes/phase5';
 import { projectRoutes } from './routes/projects';
 import { scheduleRoutes } from './routes/schedule';
@@ -59,6 +60,10 @@ export function createApp(deps: AppDeps): Hono<import('./types').AppEnv> {
   // 3b. Calendar-sync OAuth callback — state-authenticated (no Bearer token),
   // so it must sit OUTSIDE the auth middleware like the SSE stream.
   app.route('/v1', calendarSyncCallbackRoute(deps));
+
+  // 3c. Email unsubscribe — token-authenticated (email footer link, no Bearer
+  // token), so it also sits OUTSIDE the auth middleware.
+  app.route('/v1', unsubscribeRoute(deps));
 
   // 4 + 5. authenticated API
   const v1 = new Hono<import('./types').AppEnv>();

@@ -10,6 +10,7 @@ import { createDb, createSql } from '@flowtick/db';
 import type { Db, Sql } from '@flowtick/db';
 import { runDailyDigest, runReminderDispatch } from '../src/jobs/notifyJobs';
 import { configurePushService, resetPushService } from '../src/notify/pushService';
+import { configureEmailService, resetEmailService } from '../src/notify/emailService';
 import type { RunningServer } from '../src/server';
 import { api, issueTicket, SseTestClient, startTestServer } from './helpers';
 import {
@@ -43,6 +44,7 @@ describe.skipIf(!dbUrl)('reminders + dispatcher + digest (integration)', () => {
 
   afterAll(async () => {
     resetPushService();
+    resetEmailService();
     await server?.close();
     await sql?.end({ timeout: 5 });
     await sqlB?.end({ timeout: 5 });
@@ -352,5 +354,52 @@ describe.skipIf(!dbUrl)('reminders + dispatcher + digest (integration)', () => {
     expect(
       again.body.notifications.filter((n: { type: string }) => n.type === 'digest'),
     ).toHaveLength(1);
+  });
+
+  it('EMAIL: due reminder emails an email-enabled user but not one with reminders:false', async () => {
+    const sent: Array<{ to: string; subject: string }> = [];
+    configureEmailService({
+      region: 'x',
+      fromAddress: 'noreply@x',
+      send: async (msg) => {
+        sent.push({ to: msg.to, subject: msg.subject });
+        return { ok: true };
+      },
+    });
+
+    try {
+      // fx.outsider keeps default email prefs (all on) -> should receive email.
+      // fx.lead opts out of reminder emails via prefs.email.reminders=false.
+      await sql`
+        update users set prefs = jsonb_set(coalesce(prefs, '{}'), '{email}', '{"reminders": false}')
+        where id = ${fx.lead.id}
+      `;
+
+      const due = new Date(Date.now() - 60_000).toISOString(); // already due
+      const enabledTask = await createPersonalTaskViaApi(base, fx.outsider, fx.ws, {
+        title: 'email me',
+        dueAt: due,
+      });
+      const optedOutTask = await createPersonalTaskViaApi(base, fx.lead, fx.ws, {
+        title: 'do not email me',
+        dueAt: due,
+      });
+      // inapp channel: proves email is NOT gated on the push channel.
+      await api(base, fx.outsider.token, 'POST', `/v1/tasks/${enabledTask.id}/reminders`, {
+        workspaceId: fx.ws,
+        body: { remindAt: due, channel: 'inapp' },
+      });
+      await api(base, fx.lead.token, 'POST', `/v1/tasks/${optedOutTask.id}/reminders`, {
+        workspaceId: fx.ws,
+        body: { remindAt: due, channel: 'inapp' },
+      });
+
+      await runReminderDispatch({ sql, db });
+
+      expect(sent.some((m) => m.to === fx.outsider.email)).toBe(true);
+      expect(sent.some((m) => m.to === fx.lead.email)).toBe(false);
+    } finally {
+      resetEmailService();
+    }
   });
 });

@@ -88,3 +88,27 @@ Plan: docs/superpowers/plans/2026-07-22-subtasks-as-tasks.md
 - PENDING: authenticated UI click-through smoke test (blocked by MS SSO — user doing it
   themselves). Branch NOT yet landed/merged — awaiting user decision on merge/PR/push.
 - Demo seed scripts (scripts/seed-*.ts) migrated to parentTaskId child tasks.
+
+## Email notifications (2026-07-23) — CODE-COMPLETE, on branch feat/email-notifications
+Email added as a third notification delivery channel (alongside in-app + Web Push),
+env-gated via SES. Spec: docs/superpowers/specs/2026-07-23-email-notifications-design.md;
+plan: docs/superpowers/plans/2026-07-23-email-notifications.md.
+- Email channel: `emailService.ts` mirrors `pushService.ts` (env-gated, mock-seamed,
+  never throws); SES via `@aws-sdk/client-sesv2` — a DELIBERATE, documented exception to
+  the "no AWS SDKs at runtime" rule (noted in CLAUDE.md). Missing SES_REGION/EMAIL_FROM
+  → email silently disabled (no-op), exactly like push without VAPID.
+- 6 events: reminder + daily digest (existing, now also email), assigned-to-you,
+  @mention-in-comment, added-to-a-project, and workspace-invite (email-only, transactional,
+  ignores per-user toggles). All others respect `users.prefs.email` + the per-event toggle.
+- Prefs + unsubscribe: `users.prefs.email` = EmailPrefs { enabled, reminders, digest,
+  assignments, mentions, projectAdds } (all bool, default true; `normalizeEmailPrefs` in
+  @flowtick/shared). Settings → "Email notifications" section reads/writes them via
+  PATCH /v1/me/prefs (email sub-key). Public `GET /v1/notify/unsubscribe?token=` (HMAC over
+  UNSUBSCRIBE_SECRET, no auth) flips a category off; every email carries a manage/unsubscribe
+  footer link (CAN-SPAM).
+- Env vars (all blank in deploy/.env.prod.example, dormant until set): SES_REGION,
+  EMAIL_FROM, EMAIL_REPLY_TO, UNSUBSCRIBE_SECRET.
+- PENDING — Workstream B (infra, NOT yet done): SES domain/identity verification,
+  flowtick.pcmtech.com custom domain, and SES production access (to send to unverified
+  recipients / leave the sandbox). Email stays dormant in prod until these land + the env
+  vars are set. Branch NOT yet merged.

@@ -8,6 +8,8 @@
  */
 import { z } from 'zod';
 
+import { emailPrefsSchema } from './notify';
+
 // ---------------------------------------------------------------------------
 // Preferences (persisted server-side in users.prefs.autoSchedule)
 // ---------------------------------------------------------------------------
@@ -102,6 +104,7 @@ export function normalizeAutoSchedulePrefs(prefs: unknown): AutoSchedulePrefs {
 export const updateMePrefsInput = z
   .object({
     autoSchedule: autoSchedulePrefsSchema.optional(),
+    email: emailPrefsSchema.optional(),
   })
   .refine((v) => Object.keys(v).length > 0, { message: 'Empty prefs patch' });
 export type UpdateMePrefsInput = z.infer<typeof updateMePrefsInput>;

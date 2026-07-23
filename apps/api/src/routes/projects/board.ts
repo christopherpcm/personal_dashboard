@@ -29,6 +29,10 @@ import {
   type TaskViewEntry,
 } from '@flowtick/db';
 import { ApiError, parseBody } from '../../errors';
+import { sendPushToUser } from '../../notify/pushService';
+import { sendEmailToUser } from '../../notify/emailService';
+import { renderAssignedEmail } from '../../notify/emailTemplates';
+import { signUnsubscribeToken } from '../../notify/unsubscribeToken';
 import type { AppDeps, AppEnv } from '../../types';
 import {
   assertUuid,
@@ -113,6 +117,33 @@ async function recordAssignment(
       entity: 'notification',
       entityId: notification.id,
     });
+    // Push + email are best-effort: a delivery failure must never 500 the
+    // assignment (both services are also internally no-throw, but the guard
+    // keeps that contract local). appUrl resolves like notifyJobs (§6.5).
+    try {
+      const appUrl = process.env.APP_URL ?? 'http://localhost:5173';
+      const taskPath = `/project/${ctx.project.id}`;
+      const actor = c.get('user');
+      await sendPushToUser(deps.db, assigneeId, {
+        title: 'Task assigned to you',
+        body: task.title,
+        url: taskPath,
+        tag: `assigned-${task.id}`,
+      });
+      await sendEmailToUser(deps.db, assigneeId, {
+        ...renderAssignedEmail({
+          taskTitle: task.title,
+          assignerName: actor.displayName ?? actor.email,
+          projectName: ctx.project.name,
+          appUrl,
+          taskPath,
+          unsubscribeUrl: `${appUrl}/v1/notify/unsubscribe?token=${signUnsubscribeToken(assigneeId, 'assignments')}`,
+        }),
+        category: 'assignments',
+      });
+    } catch (err) {
+      console.error('[assign] push/email delivery failed:', err);
+    }
   }
 }
 

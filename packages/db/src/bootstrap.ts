@@ -162,6 +162,19 @@ export async function findUserByEmail(db: Db, email: string) {
   return rows[0] ?? null;
 }
 
+/** Identity + prefs lookup by id (email notifications read the recipient here). */
+export async function findUserById(
+  db: Db,
+  userId: string,
+): Promise<{ email: string; prefs: unknown } | null> {
+  const rows = await db
+    .select({ email: users.email, prefs: users.prefs })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
 /** Resolve the caller's membership for the isolation gate. */
 export async function findMembership(db: Db, workspaceId: string, userId: string) {
   const rows = await db

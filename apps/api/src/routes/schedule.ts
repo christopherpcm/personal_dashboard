@@ -16,6 +16,7 @@ import {
   can,
   isValidTimeZone,
   normalizeAutoSchedulePrefs,
+  normalizeEmailPrefs,
   proposalHashOf,
   scheduleAutoInput,
   updateMePrefsInput,
@@ -54,14 +55,21 @@ export function scheduleRoutes(deps: AppDeps): Hono<AppEnv> {
 
   // GET /v1/me/prefs — the caller's normalized preferences.
   app.get('/me/prefs', (c) => {
-    return c.json({ autoSchedule: normalizeAutoSchedulePrefs(c.get('user').prefs) });
+    const prefs = c.get('user').prefs;
+    return c.json({
+      autoSchedule: normalizeAutoSchedulePrefs(prefs),
+      email: normalizeEmailPrefs(prefs),
+    });
   });
 
   // PATCH /v1/me/prefs — shallow top-level merge (preserves unrelated keys).
   app.patch('/me/prefs', async (c) => {
     const patch = await parseBody(c, updateMePrefsInput);
     const merged = await mergeUserPrefs(deps.db, c.get('user').id, patch);
-    return c.json({ autoSchedule: normalizeAutoSchedulePrefs(merged) });
+    return c.json({
+      autoSchedule: normalizeAutoSchedulePrefs(merged),
+      email: normalizeEmailPrefs(merged),
+    });
   });
 
   // POST /v1/schedule/auto — preview or apply.

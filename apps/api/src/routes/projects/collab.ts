@@ -15,6 +15,10 @@ import { Hono } from 'hono';
 import { createCommentInput, createDependencyInput, parseMentions } from '@flowtick/shared';
 import { publishEvent, type TaskRow } from '@flowtick/db';
 import { ApiError, parseBody } from '../../errors';
+import { sendPushToUser } from '../../notify/pushService';
+import { sendEmailToUser } from '../../notify/emailService';
+import { renderMentionEmail } from '../../notify/emailTemplates';
+import { signUnsubscribeToken } from '../../notify/unsubscribeToken';
 import type { AppDeps, AppEnv } from '../../types';
 import {
   assertUuid,
@@ -110,6 +114,32 @@ export function collabRoutes(deps: AppDeps): Hono<AppEnv> {
         entity: 'notification',
         entityId: notification.id,
       });
+      // Push + email are best-effort: a delivery failure must never 500 the
+      // comment POST (both services are also internally no-throw, but the
+      // guard keeps that contract local). appUrl resolves like board.ts (§6.5).
+      try {
+        const appUrl = process.env.APP_URL ?? 'http://localhost:5173';
+        const taskPath = `/project/${task.projectId}`;
+        await sendPushToUser(deps.db, userId, {
+          title: 'You were mentioned',
+          body: task.title,
+          url: taskPath,
+          tag: `mention-${comment.id}`,
+        });
+        await sendEmailToUser(deps.db, userId, {
+          ...renderMentionEmail({
+            taskTitle: task.title,
+            mentionerName: user.displayName ?? user.email,
+            commentSnippet: input.bodyMd,
+            appUrl,
+            taskPath,
+            unsubscribeUrl: `${appUrl}/v1/notify/unsubscribe?token=${signUnsubscribeToken(userId, 'mentions')}`,
+          }),
+          category: 'mentions',
+        });
+      } catch (err) {
+        console.error('[mention] push/email delivery failed:', err);
+      }
     }
 
     await scope.activity.add({

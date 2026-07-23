@@ -38,7 +38,8 @@ describe.skipIf(!dbUrl)('notifications read API (integration)', () => {
     });
     taskId = task.id;
 
-    // two notification rows for member: one mention + one assignment
+    // three notification rows for member: being added to the project (from
+    // addMemberViaApi above), one mention + one assignment.
     await api(base, fx.lead.token, 'POST', `/v1/tasks/${taskId}/comments`, {
       workspaceId: fx.ws,
       body: { bodyMd: 'ping @ntf member please look' },
@@ -58,17 +59,22 @@ describe.skipIf(!dbUrl)('notifications read API (integration)', () => {
       workspaceId: fx.ws,
     });
     expect(res.status).toBe(200);
-    expect(res.body.unreadCount).toBe(2);
-    expect(res.body.notifications).toHaveLength(2);
+    expect(res.body.unreadCount).toBe(3);
+    expect(res.body.notifications).toHaveLength(3);
 
     const types = res.body.notifications.map((n: { type: string }) => n.type).sort();
-    expect(types).toEqual(['mention', 'task.assigned']);
+    expect(types).toEqual(['mention', 'project.added', 'task.assigned']);
 
     for (const n of res.body.notifications) {
       expect(n.actor).not.toBeNull();
       expect(n.actor.id).toBe(fx.lead.id);
       expect(n.actor.email).toBe(fx.lead.email);
-      expect(n.payload.taskId).toBe(taskId);
+      // task notifications carry taskId; the project.added row carries projectId
+      if (n.type === 'project.added') {
+        expect(n.payload.projectId).toBe(projectId);
+      } else {
+        expect(n.payload.taskId).toBe(taskId);
+      }
       expect(n.readAt).toBeNull();
       expect(typeof n.createdAt).toBe('string');
     }
@@ -84,7 +90,7 @@ describe.skipIf(!dbUrl)('notifications read API (integration)', () => {
     const before = await api(base, fx.member.token, 'GET', '/v1/notifications?unread=1', {
       workspaceId: fx.ws,
     });
-    expect(before.body.notifications).toHaveLength(2);
+    expect(before.body.notifications).toHaveLength(3);
     const target = before.body.notifications[0];
 
     const read = await api(
@@ -111,8 +117,8 @@ describe.skipIf(!dbUrl)('notifications read API (integration)', () => {
     const after = await api(base, fx.member.token, 'GET', '/v1/notifications?unread=1', {
       workspaceId: fx.ws,
     });
-    expect(after.body.notifications).toHaveLength(1);
-    expect(after.body.unreadCount).toBe(1);
+    expect(after.body.notifications).toHaveLength(2);
+    expect(after.body.unreadCount).toBe(2);
   });
 
   it('read-all clears the remaining unread rows', async () => {
@@ -120,7 +126,7 @@ describe.skipIf(!dbUrl)('notifications read API (integration)', () => {
       workspaceId: fx.ws,
     });
     expect(res.status).toBe(200);
-    expect(res.body.updated).toBe(1);
+    expect(res.body.updated).toBe(2);
 
     const after = await api(base, fx.member.token, 'GET', '/v1/notifications', {
       workspaceId: fx.ws,

@@ -42,6 +42,10 @@ AWS footprint is exactly **Cognito + App Runner + ECR** (runtime makes zero AWS 
 - Zod-validate every payload; check `can(role, action, resource)` server-side.
 - Drag-ordering uses `sort_order` float midpoints (column is never named `order`).
 - No `ws` package, no AWS SDKs at runtime, no new heavy deps without reason.
+  **Exception:** the email-notifications feature uses `@aws-sdk/client-sesv2` at
+  runtime to send transactional/notification email via Amazon SES — a deliberate,
+  documented carve-out from the "no AWS SDKs at runtime" rule (env-gated: no
+  `SES_REGION`/`EMAIL_FROM` → email is a silent no-op). No other AWS runtime calls.
 - Migrations: `drizzle-kit generate` in `packages/db`, applied at boot under an advisory
   lock. Keep them strictly additive.
 

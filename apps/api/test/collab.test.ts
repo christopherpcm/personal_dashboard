@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { createSql } from '@flowtick/db';
 import type { Sql } from '@flowtick/db';
 import type { RunningServer } from '../src/server';
+import { configureEmailService, resetEmailService } from '../src/notify/emailService';
 import { api, createWorkspaceViaApi, devLogin, startTestServer } from './helpers';
 import {
   addMemberViaApi,
@@ -131,6 +132,35 @@ describe.skipIf(!dbUrl)('comments, mentions, activity, timeline (integration)', 
       where workspace_id = ${fx.ws} and type = 'mention' and user_id = ${fx.outsider.id}
     `;
     expect(outsiderRows.length).toBe(0); // not a project member -> cannot see the task
+  });
+
+  it('EMAIL: mentioning a project member emails them; author + non-member get nothing', async () => {
+    const sent: Array<{ to: string; subject: string }> = [];
+    configureEmailService({
+      region: 'x',
+      fromAddress: 'noreply@x',
+      send: async (msg) => {
+        sent.push({ to: msg.to, subject: msg.subject });
+        return { ok: true };
+      },
+    });
+    try {
+      // lead (author) mentions the member (a project member, not the author),
+      // plus themselves and the outsider (non-member) -> only member is emailed.
+      const res = await api(base, fx.lead.token, 'POST', `/v1/tasks/${taskId}/comments`, {
+        workspaceId: fx.ws,
+        body: {
+          bodyMd: `@colx member please review — cc @colx lead and @colx outsider`,
+        },
+      });
+      expect(res.status).toBe(201);
+
+      expect(sent.filter((m) => m.to === fx.member.email)).toHaveLength(1);
+      expect(sent.filter((m) => m.to === fx.lead.email)).toHaveLength(0);
+      expect(sent.filter((m) => m.to === fx.outsider.email)).toHaveLength(0);
+    } finally {
+      resetEmailService();
+    }
   });
 
   it('personal-task comments are owner-only (personal privacy isolation)', async () => {

@@ -31,6 +31,7 @@ import { downloadExport, uploadImport } from './api';
 import { clearPin, lockNow, setPin, useAppLock, verifyPin } from './appLock';
 import { ACCENTS, setPrefs, usePrefs } from './prefs';
 import { disablePush, enablePush, getPushStatus, type PushStatus } from './pushClient';
+import { EmailNotificationsSettings } from './EmailNotificationsSettings';
 import { WorkspaceMembers } from './WorkspaceMembers';
 
 function Section({
@@ -394,6 +395,8 @@ export function SettingsPage() {
             <Section icon={<CalendarSync size={15} />} title="Calendar sync">
               <CalendarSyncSettings isAdmin={isAdmin} />
             </Section>
+
+            <EmailNotificationsSettings />
 
             <AutoScheduleSettings />
 

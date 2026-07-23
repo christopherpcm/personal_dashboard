@@ -26,6 +26,19 @@ export interface CalendarSyncEnv {
   appUrl: string;
 }
 
+/**
+ * Amazon SES email config (email notifications). Dormant unless BOTH
+ * `SES_REGION` and `EMAIL_FROM` are set — exactly like Cognito/VAPID. When
+ * unset, `sendEmail*` is a silent no-op.
+ */
+export interface SesEnv {
+  region: string;
+  fromAddress: string;
+  replyTo?: string;
+  /** Cross-account role to assume for sending (SES lives in another account). */
+  roleArn?: string;
+}
+
 export interface ApiEnv {
   databaseUrl: string;
   port: number;
@@ -38,6 +51,10 @@ export interface ApiEnv {
   calendarSync?: CalendarSyncEnv;
   /** Workspace new Entra-authenticated users auto-join when they have no membership yet. */
   autoProvisionWorkspaceId?: string | null;
+  /** SES email config — only present when SES_REGION && EMAIL_FROM are set. */
+  ses?: SesEnv;
+  /** HMAC secret for unsubscribe/manage-notification links (email footers). */
+  unsubscribeSecret?: string;
 }
 
 /** Both id+secret must be present for a provider to be considered configured. */
@@ -84,6 +101,17 @@ export function loadEnv(env: NodeJS.ProcessEnv = process.env): ApiEnv {
 
   const appUrl = env.APP_URL ?? 'http://localhost:5173';
 
+  // SES stays dormant unless BOTH region + from-address are set (like Cognito).
+  const ses: SesEnv | undefined =
+    env.SES_REGION && env.EMAIL_FROM
+      ? {
+          region: env.SES_REGION,
+          fromAddress: env.EMAIL_FROM,
+          ...(env.EMAIL_REPLY_TO ? { replyTo: env.EMAIL_REPLY_TO } : {}),
+          ...(env.SES_ROLE_ARN ? { roleArn: env.SES_ROLE_ARN } : {}),
+        }
+      : undefined;
+
   return {
     databaseUrl,
     // 8787 local default (8080 is often reserved on Windows); prod sets PORT=8080 explicitly.
@@ -94,6 +122,8 @@ export function loadEnv(env: NodeJS.ProcessEnv = process.env): ApiEnv {
     devJwtSecret: env.DEV_JWT_SECRET ?? DEFAULT_DEV_JWT_SECRET,
     webDistDir: env.WEB_DIST_DIR ? path.resolve(env.WEB_DIST_DIR) : defaultWebDist,
     autoProvisionWorkspaceId: env.AUTO_PROVISION_WORKSPACE_ID ?? null,
+    ...(ses ? { ses } : {}),
+    ...(env.UNSUBSCRIBE_SECRET ? { unsubscribeSecret: env.UNSUBSCRIBE_SECRET } : {}),
     calendarSync: {
       google: calendarCreds(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
       microsoft: calendarCreds(env.MS_CLIENT_ID, env.MS_CLIENT_SECRET),

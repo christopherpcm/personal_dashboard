@@ -4,7 +4,10 @@
  * non-project-member ("outsider"), plus a second workspace for isolation.
  */
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { createSql } from '@flowtick/db';
+import type { Sql } from '@flowtick/db';
 import type { RunningServer } from '../src/server';
+import { configureEmailService, resetEmailService } from '../src/notify/emailService';
 import { api, createWorkspaceViaApi, devLogin, startTestServer } from './helpers';
 import {
   addMemberViaApi,
@@ -18,6 +21,7 @@ const dbUrl = inject('dbUrl');
 describe.skipIf(!dbUrl)('projects (integration)', () => {
   let server: RunningServer;
   let base: string;
+  let sql: Sql;
   let fx: ProjectFixture;
   let strangerToken: string; // global_admin of ANOTHER workspace
   let wsY: string;
@@ -25,6 +29,7 @@ describe.skipIf(!dbUrl)('projects (integration)', () => {
   beforeAll(async () => {
     server = await startTestServer(dbUrl);
     base = server.url;
+    sql = createSql(dbUrl);
     fx = await setupProjectFixture(base, 'projx');
     strangerToken = await devLogin(base, 'projx-stranger@flowtick.dev', 'Stranger');
     wsY = await createWorkspaceViaApi(base, strangerToken, 'projx other workspace');
@@ -285,6 +290,52 @@ describe.skipIf(!dbUrl)('projects (integration)', () => {
       workspaceId: fx.ws,
     });
     expect(afterLeadRemoved.body.project.leadUserId).toBeNull();
+  });
+
+  it('EMAIL: adding a member (actor != addee) notifies + emails them; re-adding does neither', async () => {
+    const project = await createProjectViaApi(base, fx.lead, fx.ws, { name: 'Notif', key: 'NTF' });
+    const sent: Array<{ to: string; subject: string }> = [];
+    configureEmailService({
+      region: 'x',
+      fromAddress: 'noreply@x',
+      send: async (msg) => {
+        sent.push({ to: msg.to, subject: msg.subject });
+        return { ok: true };
+      },
+    });
+    try {
+      // lead adds the member (another user) -> notification + email
+      const add = await api(base, fx.lead.token, 'POST', `/v1/projects/${project.id}/members`, {
+        workspaceId: fx.ws,
+        body: { userId: fx.member.id },
+      });
+      expect(add.status).toBe(201);
+
+      const rows = await sql`
+        select id from notifications
+        where workspace_id = ${fx.ws} and user_id = ${fx.member.id} and type = 'project.added'
+          and payload->>'projectId' = ${project.id}
+      `;
+      expect(rows.length).toBe(1);
+      expect(sent.filter((m) => m.to === fx.member.email)).toHaveLength(1);
+
+      // re-adding the same member (added === false) -> neither notification nor email
+      const before = sent.length;
+      const again = await api(base, fx.lead.token, 'POST', `/v1/projects/${project.id}/members`, {
+        workspaceId: fx.ws,
+        body: { userId: fx.member.id },
+      });
+      expect(again.status).toBe(200);
+      const afterRows = await sql`
+        select id from notifications
+        where workspace_id = ${fx.ws} and user_id = ${fx.member.id} and type = 'project.added'
+          and payload->>'projectId' = ${project.id}
+      `;
+      expect(afterRows.length).toBe(1);
+      expect(sent.length).toBe(before);
+    } finally {
+      resetEmailService();
+    }
   });
 
   it('project.delete: member 403, lead deletes, project becomes 404', async () => {
