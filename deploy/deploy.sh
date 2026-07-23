@@ -95,8 +95,12 @@ if [ -z "$SERVICE_ARN" ] || [ "$SERVICE_ARN" = "None" ]; then
   echo "Service creation started. Check the ECS console (service's Networking tab) for the AWS-provided HTTPS URL."
   echo "One-time follow-up: add https://<that-url>/auth/callback to the Cognito app client, then rerun this script."
 else
+  # Reassert the task role on every redeploy — update generates a fresh task
+  # definition revision from --primary-container, which would otherwise drop a
+  # previously-set task role and silently break cross-account SES.
   aws ecs update-express-gateway-service --region "$AWS_REGION" \
     --service-arn "$SERVICE_ARN" \
+    ${TASK_ROLE_ARN:+--task-role-arn "$TASK_ROLE_ARN"} \
     --primary-container "$PRIMARY_CONTAINER"
   echo "Redeploy started for $SERVICE_ARN"
 fi
