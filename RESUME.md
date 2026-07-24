@@ -193,3 +193,25 @@ Spec: `docs/superpowers/specs/2026-07-24-responsive-ui-design.md`; plan:
   look: `env(safe-area-inset-*)` padding is in place but only takes effect with
   `viewport-fit=cover` in `apps/web/index.html` (deliberately NOT added — adding it would
   push content under the status bar/notch and needs a device to tune).
+
+## Responsive UI DEPLOYED to prod (2026-07-24)
+PR #6 merged (main 70a280e); deployed as image `flowtick:70a280e` (task def :12).
+Verified live: served bundle `assets/index-Ba2ftAiA.js` contains the mobile-nav code
+(safe-area-inset-bottom) + both tier breakpoints (640/1024); `viewport-fit=cover` in
+index.html; WAF `flowtick-waf` still attached; healthz 200 with ZERO downtime.
+NOTE ON VERIFYING EXPRESS-MODE DEPLOYS: don't trust one healthz 200 or `taskArns[0]`
+(that can be the OLD draining task). During the ~3-min CANARY the ALB alternates
+between old/new, so check the SERVED FRONTEND BUNDLE HASH and require 3 CONSECUTIVE
+hits — a single hit is just a 5% canary sample.
+
+### STILL OPEN
+- **Device pass (user)**: no authenticated phone layout was ever rendered by tooling
+  (Cognito blocks it). Walk on a real phone + tablet: /project/:id (header wrap +
+  scrolling tab strip), /habits (one-pane), a task detail (full-screen + platform Back),
+  board (status switcher), calendar (agenda + tray sheet).
+- **Deferred responsive follow-ups**: ProjectsSidebar not in the small-tier drawer; no
+  phone equivalent for Sync/Help rail buttons; NavDrawer needs `inert` for keyboard a11y;
+  smaller popovers (template/date/link pickers) still anchored on phone; MatrixView keeps
+  2x2 quadrants; iOS keyboard-vs-bottom-sheet untested; SearchRailButton relies on
+  Tailwind utility ordering; safe-area notch padding needs device tuning.
+- Older TODOs: Entra client-secret auto-rotation, custom Cognito *login* domain.
