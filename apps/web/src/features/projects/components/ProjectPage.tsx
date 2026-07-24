@@ -8,9 +8,9 @@
 import { useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 
-import { useAuth } from '../../../auth/AuthContext';
-import { IconRail } from '../../../components/rail/IconRail';
-import { OfflineBanner } from '../../../components/OfflineBanner';
+import { FullScreenDetail } from '../../../components/layout/FullScreenDetail';
+import { ResponsiveShell } from '../../../components/layout/ResponsiveShell';
+import { useBreakpoint } from '../../../lib/useBreakpoint';
 import { useUiStore } from '../../../store/uiStore';
 import { useWorkspaceStore } from '../../../store/workspaceStore';
 import { ProjectsSidebar } from './ProjectsSidebar';
@@ -67,6 +67,7 @@ function WorkloadStrip({
 
 function ProjectContent({ projectId }: { projectId: string }) {
   useProjectEvents(projectId);
+  const { isDesktop } = useBreakpoint();
   const { data: me } = useMe();
   const role = useWorkspaceRole() as Role | undefined;
 
@@ -195,24 +196,39 @@ function ProjectContent({ projectId }: { projectId: string }) {
         </div>
       </main>
 
-      {openTaskId && (
-        <BoardTaskPanel
-          projectId={projectId}
-          taskId={openTaskId}
-          members={members}
-          perm={perm}
-          currentUserId={me?.id}
-          onClose={() => setOpenTaskId(null)}
-          onOpenTask={setOpenTaskId}
-        />
-      )}
+      {openTaskId &&
+        (isDesktop ? (
+          <BoardTaskPanel
+            projectId={projectId}
+            taskId={openTaskId}
+            members={members}
+            perm={perm}
+            currentUserId={me?.id}
+            onClose={() => setOpenTaskId(null)}
+            onOpenTask={setOpenTaskId}
+          />
+        ) : (
+          // Phone/tablet (plan Task 3.1): same panel, full-screen with a back
+          // control instead of the 380px side column.
+          <FullScreenDetail onBack={() => setOpenTaskId(null)}>
+            <BoardTaskPanel
+              projectId={projectId}
+              taskId={openTaskId}
+              members={members}
+              perm={perm}
+              currentUserId={me?.id}
+              onClose={() => setOpenTaskId(null)}
+              onOpenTask={setOpenTaskId}
+              fullScreen
+            />
+          </FullScreenDetail>
+        ))}
     </>
   );
 }
 
 export function ProjectPage() {
   const params = useParams();
-  const { offline } = useAuth();
   const projectId = params.projectId ?? '';
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
   // The workspace-scoped queries below need X-Workspace-Id; wait until the
@@ -222,23 +238,18 @@ export function ProjectPage() {
   const workspaceReady = useWorkspaceStore((s) => s.activeWorkspaceId !== null);
 
   return (
-    <div className="flex h-full flex-col">
-      {offline && <OfflineBanner />}
-      <div className="flex min-h-0 flex-1">
-        <IconRail />
-        {!sidebarCollapsed && <ProjectsSidebar />}
-        {!projectId ? (
-          <main className="flex h-full flex-1 items-center justify-center bg-canvas text-sm text-faint">
-            No project selected.
-          </main>
-        ) : !workspaceReady ? (
-          <main className="flex h-full flex-1 items-center justify-center bg-canvas text-sm text-faint">
-            Loading workspace…
-          </main>
-        ) : (
-          <ProjectContent projectId={projectId} />
-        )}
-      </div>
-    </div>
+    <ResponsiveShell sidebar={!sidebarCollapsed && <ProjectsSidebar />} detail={null}>
+      {!projectId ? (
+        <main className="flex h-full flex-1 items-center justify-center bg-canvas text-sm text-faint">
+          No project selected.
+        </main>
+      ) : !workspaceReady ? (
+        <main className="flex h-full flex-1 items-center justify-center bg-canvas text-sm text-faint">
+          Loading workspace…
+        </main>
+      ) : (
+        <ProjectContent projectId={projectId} />
+      )}
+    </ResponsiveShell>
   );
 }

@@ -14,9 +14,7 @@
 import { Coffee, Link2, Pause, Play, RotateCcw, Settings, SkipForward, Square } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { OfflineBanner } from '../../components/OfflineBanner';
-import { IconRail } from '../../components/rail/IconRail';
-import { useAuth } from '../../auth/AuthContext';
+import { ResponsiveShell } from '../../components/layout/ResponsiveShell';
 import {
   useCreateFocusRecord,
   useFocusHabitEvents,
@@ -564,21 +562,16 @@ function TimerCard() {
 // ---------------------------------------------------------------------------
 
 export function FocusPage() {
-  const { offline } = useAuth();
   useFocusHabitEvents();
 
   return (
-    <div className="flex h-full flex-col">
-      {offline && <OfflineBanner />}
-      <div className="flex min-h-0 flex-1">
-        <IconRail />
-        <main className="min-w-0 flex-1 overflow-y-auto bg-canvas">
-          <TimerCard />
-          <div className="mt-8 border-t border-border pt-2">
-            <StatsSection />
-          </div>
-        </main>
-      </div>
-    </div>
+    <ResponsiveShell sidebar={null} detail={null}>
+      <main className="min-w-0 flex-1 overflow-y-auto bg-canvas">
+        <TimerCard />
+        <div className="mt-8 border-t border-border pt-2">
+          <StatsSection />
+        </div>
+      </main>
+    </ResponsiveShell>
   );
 }

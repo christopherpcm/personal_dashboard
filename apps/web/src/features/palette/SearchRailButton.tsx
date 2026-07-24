@@ -52,7 +52,10 @@ export function SearchRailButton() {
           ref={panelRef}
           role="dialog"
           aria-label="Search"
-          className="fixed left-16 top-16 z-50 flex max-h-[60vh] w-[340px] flex-col rounded-lg border border-border bg-surface shadow-[var(--shadow)]"
+          // Phone: no icon rail to anchor to and 340px would overflow a 375px
+          // viewport, so the dropdown spans the width under the mobile header.
+          // sm+ (tablet/desktop) keeps the rail-anchored panel unchanged.
+          className="fixed inset-x-2 top-14 z-50 flex max-h-[60dvh] flex-col rounded-lg border border-border bg-surface shadow-[var(--shadow)] sm:inset-x-auto sm:left-16 sm:top-16 sm:max-h-[60vh] sm:w-[340px]"
         >
           <div className="flex items-center gap-2 border-b border-border px-3.5">
             <Search size={14} className="shrink-0 text-muted" />

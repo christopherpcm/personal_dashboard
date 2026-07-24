@@ -9,7 +9,9 @@ import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { Sheet } from '../../components/ui/Sheet';
 import { useFocusTrap } from '../../lib/a11y/focusTrap';
+import { useBreakpoint } from '../../lib/useBreakpoint';
 import { useUiStore } from '../../store/uiStore';
 import {
   listNotifications,
@@ -58,6 +60,7 @@ export function NotificationsBell() {
   const panelRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const { isPhone } = useBreakpoint();
 
   const { data } = useQuery({
     queryKey: ['notifications', 'panel'],
@@ -70,7 +73,8 @@ export function NotificationsBell() {
   const markRead = useMutation({ mutationFn: markNotificationRead, onSuccess: invalidate });
   const readAll = useMutation({ mutationFn: markAllNotificationsRead, onSuccess: invalidate });
 
-  useFocusTrap(panelRef, open, () => setOpen(false));
+  // On phone the Sheet primitive owns the focus trap (Esc / scrim close).
+  useFocusTrap(panelRef, open && !isPhone, () => setOpen(false));
 
   const openNotification = (n: AppNotification) => {
     if (!n.readAt) markRead.mutate(n.id);
@@ -87,6 +91,66 @@ export function NotificationsBell() {
       navigate('/today');
     }
   };
+
+  // Panel body — shared verbatim by the desktop popover and the phone sheet.
+  const content = (
+    <>
+      <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-4">
+        <span className="text-sm font-medium text-text">Notifications</span>
+        <div className="flex items-center gap-3">
+          {unread > 0 && (
+            <button
+              onClick={() => readAll.mutate()}
+              className="flex items-center gap-1 text-xs text-accent hover:underline"
+            >
+              <Check size={12} /> Mark all read
+            </button>
+          )}
+          <button
+            aria-label="Open settings"
+            title="Settings"
+            onClick={() => {
+              setOpen(false);
+              navigate('/settings');
+            }}
+            className="text-muted hover:text-text"
+          >
+            <Settings size={14} />
+          </button>
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto py-1">
+        {(data?.notifications ?? []).length === 0 && (
+          <p className="px-4 py-8 text-center text-sm text-faint">You&apos;re all caught up.</p>
+        )}
+        <ul>
+          {(data?.notifications ?? []).map((n) => (
+            <li key={n.id}>
+              <button
+                onClick={() => openNotification(n)}
+                className={`flex w-full items-start gap-2.5 px-4 py-2.5 text-left transition-colors hover:bg-surface-hover ${
+                  n.readAt ? 'opacity-60' : ''
+                }`}
+              >
+                <span className="mt-0.5 shrink-0">{typeIcon(n.type)}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px] text-text">{describe(n)}</span>
+                  <span className="text-xs text-faint">{timeAgo(n.createdAt)} ago</span>
+                </span>
+                {!n.readAt && (
+                  <span
+                    aria-hidden
+                    className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
+                  />
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
+  );
 
   return (
     <div className="relative">
@@ -109,71 +173,22 @@ export function NotificationsBell() {
         )}
       </button>
 
-      {open && (
-        <div
-          ref={panelRef}
-          role="dialog"
-          aria-label="Notifications"
-          className="fixed bottom-3 left-16 z-50 flex max-h-[70vh] w-[360px] flex-col rounded-lg border border-border bg-surface shadow-[var(--shadow)]"
-        >
-          <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-4">
-            <span className="text-sm font-medium text-text">Notifications</span>
-            <div className="flex items-center gap-3">
-              {unread > 0 && (
-                <button
-                  onClick={() => readAll.mutate()}
-                  className="flex items-center gap-1 text-xs text-accent hover:underline"
-                >
-                  <Check size={12} /> Mark all read
-                </button>
-              )}
-              <button
-                aria-label="Open settings"
-                title="Settings"
-                onClick={() => {
-                  setOpen(false);
-                  navigate('/settings');
-                }}
-                className="text-muted hover:text-text"
-              >
-                <Settings size={14} />
-              </button>
-            </div>
+      {open &&
+        (isPhone ? (
+          // Phone (plan Task 5.1): same content as a full-width bottom sheet.
+          <Sheet open onClose={() => setOpen(false)} label="Notifications">
+            <div className="flex max-h-[80dvh] flex-col">{content}</div>
+          </Sheet>
+        ) : (
+          <div
+            ref={panelRef}
+            role="dialog"
+            aria-label="Notifications"
+            className="fixed bottom-3 left-16 z-50 flex max-h-[70vh] w-[360px] flex-col rounded-lg border border-border bg-surface shadow-[var(--shadow)]"
+          >
+            {content}
           </div>
-
-          <div className="min-h-0 flex-1 overflow-y-auto py-1">
-            {(data?.notifications ?? []).length === 0 && (
-              <p className="px-4 py-8 text-center text-sm text-faint">
-                You&apos;re all caught up.
-              </p>
-            )}
-            <ul>
-              {(data?.notifications ?? []).map((n) => (
-                <li key={n.id}>
-                  <button
-                    onClick={() => openNotification(n)}
-                    className={`flex w-full items-start gap-2.5 px-4 py-2.5 text-left transition-colors hover:bg-surface-hover ${
-                      n.readAt ? 'opacity-60' : ''
-                    }`}
-                  >
-                    <span className="mt-0.5 shrink-0">{typeIcon(n.type)}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] text-text">{describe(n)}</span>
-                      <span className="text-xs text-faint">{timeAgo(n.createdAt)} ago</span>
-                    </span>
-                    {!n.readAt && (
-                      <span
-                        aria-hidden
-                        className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
-                      />
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      )}
+        ))}
     </div>
   );
 }

@@ -19,6 +19,7 @@ import { Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import { parseProjectTaskInput } from '../../../lib/quickadd/parse';
+import { useBreakpoint } from '../../../lib/useBreakpoint';
 import { useCreateProjectTask, useMoveBoardTask, useUpdateProjectTask } from '../hooks';
 import type { BoardData, ProjectMember, ProjectTask } from '../types';
 import { STATUS_LABELS } from '../types';
@@ -156,6 +157,43 @@ function Column({
   );
 }
 
+/**
+ * Phone-only segmented status switcher (plan Phase 4, Task 4.1). Replaces
+ * horizontal column scanning: pick a status, see that one column full-width.
+ */
+function StatusSwitcher({
+  selected,
+  counts,
+  onSelect,
+}: {
+  selected: ProjectTask['status'];
+  counts: Record<string, number>;
+  onSelect: (status: ProjectTask['status']) => void;
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label="Board column"
+      className="mb-2 flex shrink-0 items-center gap-1 overflow-x-auto pb-1 text-xs"
+    >
+      {BOARD_COLUMNS.map((status) => (
+        <button
+          key={status}
+          role="tab"
+          aria-selected={selected === status}
+          onClick={() => onSelect(status)}
+          className={`flex shrink-0 items-center gap-1.5 rounded px-2.5 py-1.5 ${
+            selected === status ? 'bg-selected text-text' : 'text-muted hover:bg-surface-hover'
+          }`}
+        >
+          <span>{STATUS_LABELS[status]}</span>
+          <span className="text-faint">{counts[status] ?? 0}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Board({
   projectId,
   sprintId,
@@ -179,6 +217,10 @@ export function Board({
   const update = useUpdateProjectTask(projectId);
   const [activeId, setActiveId] = useState<string | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  // Phone shows one column at a time via the segmented switcher (Task 4.1);
+  // tablet/desktop keep the side-by-side, horizontally scrolling columns.
+  const { isPhone } = useBreakpoint();
+  const [phoneStatus, setPhoneStatus] = useState<ProjectTask['status']>('open');
 
   // Create in the RESOLVED sprint (board.sprint covers the "active sprint" default),
   // then move non-"open" columns via a status PATCH (create has no status input).
@@ -256,20 +298,44 @@ export function Board({
 
   return (
     <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-      <div className="flex h-full min-h-0 gap-3 overflow-x-auto px-1 pb-2">
-        {BOARD_COLUMNS.map((status) => (
-          <Column
-            key={status}
-            status={status}
-            tasks={columns[status] ?? []}
-            members={members}
-            onOpen={onOpenTask}
-            canEdit={canEditTask}
-            onCreate={canCreate ? createInColumn : null}
-            createPending={create.isPending}
+      {isPhone ? (
+        <div className="flex h-full min-h-0 w-full min-w-0 flex-col px-1 pb-2">
+          <StatusSwitcher
+            selected={phoneStatus}
+            counts={Object.fromEntries(
+              BOARD_COLUMNS.map((s) => [s, (columns[s] ?? []).length] as const),
+            )}
+            onSelect={setPhoneStatus}
           />
-        ))}
-      </div>
+          <div className="flex min-h-0 flex-1 flex-col">
+            <Column
+              key={phoneStatus}
+              status={phoneStatus}
+              tasks={columns[phoneStatus] ?? []}
+              members={members}
+              onOpen={onOpenTask}
+              canEdit={canEditTask}
+              onCreate={canCreate ? createInColumn : null}
+              createPending={create.isPending}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="flex h-full min-h-0 gap-3 overflow-x-auto px-1 pb-2">
+          {BOARD_COLUMNS.map((status) => (
+            <Column
+              key={status}
+              status={status}
+              tasks={columns[status] ?? []}
+              members={members}
+              onOpen={onOpenTask}
+              canEdit={canEditTask}
+              onCreate={canCreate ? createInColumn : null}
+              createPending={create.isPending}
+            />
+          ))}
+        </div>
+      )}
       <DragOverlay>
         {activeTask ? (
           <div className="w-[236px] rounded-md border border-accent bg-surface p-2.5 shadow-popover">

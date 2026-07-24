@@ -62,13 +62,13 @@ export function HabitDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-label={initial ? 'Edit habit' : 'New habit'}
-        className="w-[380px] rounded bg-surface p-4 shadow-popover"
+        className="w-full max-w-[380px] rounded bg-surface p-4 shadow-popover"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="mb-3 text-sm font-semibold text-text">

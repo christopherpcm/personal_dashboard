@@ -12,9 +12,7 @@ import { FolderKanban, PanelLeftClose, PanelLeftOpen, Plus } from 'lucide-react'
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import { useAuth } from '../../../auth/AuthContext';
-import { OfflineBanner } from '../../../components/OfflineBanner';
-import { IconRail } from '../../../components/rail/IconRail';
+import { ResponsiveShell } from '../../../components/layout/ResponsiveShell';
 import { useUiStore } from '../../../store/uiStore';
 import { useProjectsOverview, useWorkspaceRole } from '../hooks';
 import type { Role } from '../permissions';
@@ -171,33 +169,30 @@ function OverviewGrid() {
 }
 
 export function ProjectsOverviewPage() {
-  const { offline } = useAuth();
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
 
   return (
-    <div className="flex h-full flex-col">
-      {offline && <OfflineBanner />}
-      <div className="flex min-h-0 flex-1">
-        <IconRail />
-        {!sidebarCollapsed && <ProjectsSidebar />}
-        <main className="flex h-full min-w-0 flex-1 flex-col bg-canvas">
-          <header className="flex h-14 shrink-0 items-center gap-3 px-5">
-            <button
-              onClick={toggleSidebar}
-              className="text-muted hover:text-text"
-              aria-label={sidebarCollapsed ? 'Show sidebar' : 'Collapse sidebar'}
-              title={sidebarCollapsed ? 'Show sidebar' : 'Collapse sidebar'}
-            >
-              {sidebarCollapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
-            </button>
-            <h1 className="text-lg font-semibold text-text">Projects</h1>
-          </header>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
-            <OverviewGrid />
-          </div>
-        </main>
-      </div>
-    </div>
+    <ResponsiveShell sidebar={!sidebarCollapsed && <ProjectsSidebar />} detail={null}>
+      <main className="flex h-full min-w-0 flex-1 flex-col bg-canvas">
+        <header className="flex h-14 shrink-0 items-center gap-3 px-5">
+          <button
+            onClick={toggleSidebar}
+            // Sidebar collapse only exists on the desktop tier; phone/tablet use the
+            // NavDrawer, where this toggle would be a no-op that still mutates the
+            // persisted desktop preference.
+            className="hidden text-muted hover:text-text lg:block"
+            aria-label={sidebarCollapsed ? 'Show sidebar' : 'Collapse sidebar'}
+            title={sidebarCollapsed ? 'Show sidebar' : 'Collapse sidebar'}
+          >
+            {sidebarCollapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+          </button>
+          <h1 className="text-lg font-semibold text-text">Projects</h1>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
+          <OverviewGrid />
+        </div>
+      </main>
+    </ResponsiveShell>
   );
 }

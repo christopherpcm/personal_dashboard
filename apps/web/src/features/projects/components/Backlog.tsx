@@ -9,6 +9,7 @@ import { useState } from 'react';
 
 import { ApiError } from '../../../lib/api/client';
 import { parseProjectTaskInput } from '../../../lib/quickadd/parse';
+import { useBreakpoint } from '../../../lib/useBreakpoint';
 import {
   useAssignProjectTask,
   useCreateProjectTask,
@@ -67,6 +68,7 @@ function BacklogRow({
   sprints,
   perm,
   onOpen,
+  isPhone,
   depth = 0,
   expanded = false,
   onToggleExpand,
@@ -77,6 +79,9 @@ function BacklogRow({
   sprints: ApiSprint[];
   perm: ProjectPermCtx & { userId?: string };
   onOpen: (id: string) => void;
+  /** Phone tier (<640): the secondary meta group is hidden, so the sprint
+   * control renders on its own instead of inside that group. */
+  isPhone: boolean;
   /** Indent depth (child rows render at depth 1). */
   depth?: number;
   /** Whether this parent's subtasks are currently revealed. */
@@ -121,8 +126,17 @@ function BacklogRow({
           </span>
         )}
       </button>
-      <div className="flex shrink-0 items-center gap-2 opacity-80 group-hover:opacity-100">
-        {canManageSprint(perm) && (
+      {/* The backlog row is the ONLY place that moves a task into a sprint, so
+          the compact sprint control stays visible on phone — it renders here
+          instead of inside the meta group below, which phone hides. */}
+      {isPhone && canManageSprint(perm) && (
+        <AddToSprint projectId={projectId} taskId={task.id} sprints={sprints} disabled={false} />
+      )}
+      {/* Secondary row meta (points / assignee) is hidden on phone so title +
+          priority + subtask badge stay legible; visible from sm up (plan Phase 4,
+          Task 4.3). Editing stays reachable in task detail. */}
+      <div className="hidden shrink-0 items-center gap-2 opacity-80 group-hover:opacity-100 sm:flex">
+        {!isPhone && canManageSprint(perm) && (
           <AddToSprint
             projectId={projectId}
             taskId={task.id}
@@ -175,6 +189,7 @@ export function Backlog({
   onOpenTask: (id: string) => void;
 }) {
   const create = useCreateProjectTask(projectId);
+  const { isPhone } = useBreakpoint();
   const [title, setTitle] = useState('');
   const [error, setError] = useState<string | null>(null);
   const mayCreate = canCreateTask(perm);
@@ -260,6 +275,7 @@ export function Backlog({
                   sprints={sprints}
                   perm={perm}
                   onOpen={onOpenTask}
+                  isPhone={isPhone}
                   expanded={expanded}
                   onToggleExpand={() => toggleSubtasks(task.id)}
                 />
@@ -272,6 +288,7 @@ export function Backlog({
                     sprints={sprints}
                     perm={perm}
                     onOpen={onOpenTask}
+                    isPhone={isPhone}
                     depth={1}
                   />
                 ))}

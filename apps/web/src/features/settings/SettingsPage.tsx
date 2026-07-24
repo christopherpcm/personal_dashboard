@@ -24,8 +24,7 @@ import type { ReactNode } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { AutoScheduleSettings } from '../autoschedule/AutoScheduleSettings';
 import { CalendarSyncSettings } from '../calendarSync/CalendarSyncSettings';
-import { OfflineBanner } from '../../components/OfflineBanner';
-import { IconRail } from '../../components/rail/IconRail';
+import { ResponsiveShell } from '../../components/layout/ResponsiveShell';
 import { useWorkspaceStore } from '../../store/workspaceStore';
 import { downloadExport, uploadImport } from './api';
 import { clearPin, lockNow, setPin, useAppLock, verifyPin } from './appLock';
@@ -244,7 +243,7 @@ function AppLockSettings() {
 // ---------------------------------------------------------------------------
 
 export function SettingsPage() {
-  const { session, offline, provider } = useAuth();
+  const { session, provider } = useAuth();
   const prefs = usePrefs();
   const qc = useQueryClient();
   const workspaces = useWorkspaceStore((s) => s.workspaces);
@@ -281,13 +280,10 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="flex h-full flex-col">
-      {offline && <OfflineBanner />}
-      <div className="flex min-h-0 flex-1">
-        <IconRail />
-        <main className="min-w-0 flex-1 overflow-y-auto bg-canvas">
-          <div className="mx-auto flex max-w-2xl flex-col gap-4 px-6 py-8">
-            <h1 className="text-lg font-semibold text-text">Settings</h1>
+    <ResponsiveShell sidebar={null} detail={null}>
+      <main className="min-w-0 flex-1 overflow-y-auto bg-canvas">
+        <div className="mx-auto flex max-w-2xl flex-col gap-4 px-6 py-8">
+          <h1 className="text-lg font-semibold text-text">Settings</h1>
 
             <Section icon={<User size={15} />} title="Profile & workspace">
               <Row label={session?.profile.displayName ?? 'User'} hint={session?.profile.email}>
@@ -446,8 +442,7 @@ export function SettingsPage() {
               <AppLockSettings />
             </Section>
           </div>
-        </main>
-      </div>
-    </div>
+      </main>
+    </ResponsiveShell>
   );
 }

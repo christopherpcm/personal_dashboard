@@ -8,12 +8,9 @@ import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useMemo } from 'react';
 
 import { useAuth } from '../../auth/AuthContext';
-import { DetailPanel } from '../../components/detail/DetailPanel';
-import { OfflineBanner } from '../../components/OfflineBanner';
+import { ResponsiveShell } from '../../components/layout/ResponsiveShell';
 import { TaskGroup } from '../../components/main/TaskGroup';
 import { Watermark } from '../../components/main/Watermark';
-import { IconRail } from '../../components/rail/IconRail';
-import { Sidebar } from '../../components/sidebar/Sidebar';
 import { useLists, useMyWork, useProjects } from '../../data/hooks';
 import { useLiveInvalidation } from '../../data/useLiveInvalidation';
 import { useUiStore } from '../../store/uiStore';
@@ -36,7 +33,10 @@ function MyWorkMain() {
       <header className="flex h-14 shrink-0 items-center gap-3 px-5">
         <button
           onClick={toggleSidebar}
-          className="text-muted hover:text-text"
+          // Sidebar collapse only exists on the desktop tier; phone/tablet use the
+          // NavDrawer, where this toggle would be a no-op that still mutates the
+          // persisted desktop preference.
+          className="hidden text-muted hover:text-text lg:block"
           aria-label={sidebarCollapsed ? 'Show sidebar' : 'Collapse sidebar'}
           title={sidebarCollapsed ? 'Show sidebar' : 'Collapse sidebar'}
         >
@@ -69,19 +69,10 @@ function MyWorkMain() {
 export function MyWorkPage() {
   const { offline } = useAuth();
   useLiveInvalidation(!offline);
-  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
-  const selectedTaskId = useUiStore((s) => s.selectedTaskId);
 
   return (
-    <div className="flex h-full flex-col">
-      {offline && <OfflineBanner />}
-      <div className="flex min-h-0 flex-1">
-        <IconRail />
-        {!sidebarCollapsed && <Sidebar />}
-        <MyWorkMain />
-        {/* Only takes width when a task is open (X / re-click / Esc collapses). */}
-        {selectedTaskId && <DetailPanel />}
-      </div>
-    </div>
+    <ResponsiveShell>
+      <MyWorkMain />
+    </ResponsiveShell>
   );
 }

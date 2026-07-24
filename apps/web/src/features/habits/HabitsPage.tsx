@@ -5,12 +5,11 @@
  * current/best streak, monthly rate, total check-ins, yearly heatmap,
  * edit / archive / restore / delete.
  */
-import { Check, Minus, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, Minus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
-import { useAuth } from '../../auth/AuthContext';
-import { OfflineBanner } from '../../components/OfflineBanner';
-import { IconRail } from '../../components/rail/IconRail';
+import { ResponsiveShell } from '../../components/layout/ResponsiveShell';
+import { useBreakpoint } from '../../lib/useBreakpoint';
 import {
   localToday,
   useCheckin,
@@ -232,7 +231,6 @@ function HabitRow({
 // ---------------------------------------------------------------------------
 
 export function HabitsPage() {
-  const { offline } = useAuth();
   useHabitEvents();
 
   const today = localToday();
@@ -243,6 +241,7 @@ export function HabitsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const { isPhone } = useBreakpoint();
 
   const all = useMemo(() => habits ?? [], [habits]);
   const active = all.filter((h) => h.archivedAt === null);
@@ -261,14 +260,23 @@ export function HabitsPage() {
     />
   );
 
-  return (
-    <div className="flex h-full flex-col">
-      {offline && <OfflineBanner />}
-      <div className="flex min-h-0 flex-1">
-        <IconRail />
+  // Phone shows ONE pane at a time (the Kanban treatment): the habit list
+  // full-width, or — once a habit is selected — its detail full-width with a
+  // back control. Tablet/desktop keep the historical two-pane layout.
+  const showList = !isPhone || !selected;
+  const showDetail = !isPhone || !!selected;
 
-        {/* habit list panel */}
-        <aside className="flex h-full w-[300px] shrink-0 flex-col bg-sidebar">
+  return (
+    <ResponsiveShell sidebar={null} detail={null}>
+      {/* habit list panel */}
+      {showList && (
+        <aside
+          className={
+            isPhone
+              ? 'flex h-full w-full min-w-0 flex-col bg-sidebar'
+              : 'flex h-full w-[300px] shrink-0 flex-col bg-sidebar'
+          }
+        >
           <div className="flex h-14 shrink-0 items-center gap-2 px-4">
             <h1 className="flex-1 text-base font-semibold text-text">Habits</h1>
             <button
@@ -301,9 +309,23 @@ export function HabitsPage() {
             )}
           </div>
         </aside>
+      )}
 
-        {/* detail */}
+      {/* detail */}
+      {showDetail && (
         <main className="min-w-0 flex-1 overflow-y-auto bg-canvas">
+          {isPhone && selected && (
+            <div className="sticky top-0 z-10 flex h-12 shrink-0 items-center border-b border-border bg-canvas px-2">
+              <button
+                onClick={() => setSelectedId(null)}
+                aria-label="Back to habits"
+                className="flex items-center gap-1.5 rounded px-2 py-1.5 text-sm text-muted hover:bg-surface-hover hover:text-text"
+              >
+                <ArrowLeft size={18} className="shrink-0" />
+                Back
+              </button>
+            </div>
+          )}
           {selected ? (
             <HabitDetail habit={selected} today={today} />
           ) : (
@@ -316,7 +338,7 @@ export function HabitsPage() {
             </div>
           )}
         </main>
-      </div>
+      )}
 
       {creating && (
         <HabitDialog
@@ -332,6 +354,6 @@ export function HabitsPage() {
           }
         />
       )}
-    </div>
+    </ResponsiveShell>
   );
 }

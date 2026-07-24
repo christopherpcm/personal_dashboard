@@ -3,20 +3,18 @@ import { useParams } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import type { TaskView } from '../../data/types';
 import { useLiveInvalidation } from '../../data/useLiveInvalidation';
-import { ToastHost } from '../../features/listux/ToastHost';
-import { useUiStore } from '../../store/uiStore';
-import { DetailPanel } from '../detail/DetailPanel';
 import { MainView } from '../main/MainView';
-import { OfflineBanner } from '../OfflineBanner';
-import { IconRail } from '../rail/IconRail';
-import { Sidebar } from '../sidebar/Sidebar';
+import { ResponsiveShell } from './ResponsiveShell';
 
-/** Four-zone TickTick layout: rail | sidebar | main | detail. */
+/**
+ * Task-view route wrapper: resolves the route params into a `TaskView` and
+ * renders it inside the shared {@link ResponsiveShell} (which owns the
+ * rail/sidebar/detail zones). On desktop this is byte-for-byte the old
+ * four-zone layout.
+ */
 export function AppShell({ viewKind }: { viewKind: TaskView['kind'] }) {
   const params = useParams();
   const { offline } = useAuth();
-  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
-  const selectedTaskId = useUiStore((s) => s.selectedTaskId);
 
   // SSE lifecycle — targeted TanStack Query invalidation per event type;
   // resilient to a missing backend (capped quiet retries inside).
@@ -34,18 +32,8 @@ export function AppShell({ viewKind }: { viewKind: TaskView['kind'] }) {
             : ({ kind: viewKind } as TaskView);
 
   return (
-    <div className="flex h-full flex-col">
-      {offline && <OfflineBanner />}
-      <div className="flex min-h-0 flex-1">
-        <IconRail />
-        {!sidebarCollapsed && <Sidebar />}
-        <MainView view={view} />
-        {/* Detail panel only takes width when a task is open (click again, X,
-            or Esc collapses it) — the main column gets the full canvas otherwise. */}
-        {selectedTaskId && <DetailPanel />}
-      </div>
-      {/* Bottom-center undo/notification toasts (list-UX bundle). */}
-      <ToastHost />
-    </div>
+    <ResponsiveShell>
+      <MainView view={view} />
+    </ResponsiveShell>
   );
 }

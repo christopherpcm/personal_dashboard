@@ -23,8 +23,8 @@ export function CreateWorkspaceCard() {
   }
 
   return (
-    <div className="flex h-full items-center justify-center bg-canvas">
-      <div className="w-[380px] rounded bg-surface p-8 shadow-popover">
+    <div className="flex h-full items-center justify-center bg-canvas p-4">
+      <div className="w-full max-w-[380px] rounded bg-surface p-8 shadow-popover">
         <h1 className="mb-1 text-lg font-semibold text-text">Create a workspace</h1>
         <p className="mb-5 text-xs text-muted">
           {session?.profile.displayName ?? 'You'} — you don&apos;t belong to any workspace yet.

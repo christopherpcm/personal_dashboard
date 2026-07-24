@@ -40,7 +40,7 @@ export function AssigneeStatusHeatmap({
   if (rows.length === 0) return <EmptyChart note="No tasks in this scope yet." />;
   const max = Math.max(1, ...rows.flatMap((r) => MATRIX_STATUSES.map((s) => r.byStatus[s])));
   return (
-    <div className="overflow-x-auto">
+    <div className="-mx-4 min-w-0 overflow-x-auto px-4">
       <div
         className="grid min-w-[420px] gap-1 text-xs"
         style={{ gridTemplateColumns: `minmax(120px, 1.4fr) repeat(${MATRIX_STATUSES.length}, 1fr)` }}
@@ -120,7 +120,7 @@ export function EffortImpactMatrix({ backlog }: { backlog: ProjectTask[] }) {
     cell.set(key, [...(cell.get(key) ?? []), t]);
   }
   return (
-    <div className="overflow-x-auto">
+    <div className="-mx-4 min-w-0 overflow-x-auto px-4">
       <div
         className="grid min-w-[420px] gap-1 text-xs"
         style={{ gridTemplateColumns: `90px repeat(${IMPACT_COLS.length}, 1fr)` }}
@@ -205,7 +205,7 @@ export function RaciMatrix({
   };
 
   return (
-    <div className="overflow-x-auto">
+    <div className="-mx-4 min-w-0 overflow-x-auto px-4">
       <div
         className="grid min-w-[380px] gap-1 text-xs"
         style={{ gridTemplateColumns: `minmax(120px, 1.4fr) repeat(${RACI_GROUPS.length}, 1fr)` }}

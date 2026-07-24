@@ -152,7 +152,9 @@ export function ProjectHeader({
 
   return (
     <header className="shrink-0 border-b border-border px-5 pt-3">
-      <div className="flex items-center gap-3">
+      {/* Phone: the action group is allowed to wrap to a second line instead of
+          overflowing the 375px viewport. Desktop (lg) keeps the single nowrap row. */}
+      <div className="flex flex-wrap items-center gap-3 lg:flex-nowrap">
         <span
           className="inline-flex h-6 items-center rounded px-1.5 text-xs font-semibold text-white"
           style={{ background: project.color ?? 'var(--accent)' }}
@@ -161,7 +163,7 @@ export function ProjectHeader({
         </span>
         <h1 className="min-w-0 truncate text-lg font-semibold text-text">{project.name}</h1>
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2 lg:flex-nowrap">
           <button
             title="Project members"
             aria-label="Project members"
@@ -224,8 +226,10 @@ export function ProjectHeader({
 
       {error && <p className="mt-1 text-xs text-danger">{error}</p>}
 
-      {/* Board | Backlog | Calendar | Timeline | Dashboard tabs */}
-      <div className="mt-2 flex gap-1">
+      {/* Board | Backlog | Calendar | Timeline | Dashboard tabs. The five tabs
+          need ~406px of min-content, so below lg the strip scrolls inside itself
+          rather than pushing the page into horizontal scroll. */}
+      <div className="mt-2 flex gap-1 overflow-x-auto whitespace-nowrap lg:overflow-x-visible">
         {(['board', 'backlog', 'calendar', 'timeline', 'dashboard'] as const).map((t) => (
           <button
             key={t}

@@ -169,6 +169,7 @@ export function BoardTaskPanel({
   currentUserId,
   onClose,
   onOpenTask,
+  fullScreen = false,
 }: {
   projectId: string;
   taskId: string;
@@ -177,6 +178,11 @@ export function BoardTaskPanel({
   currentUserId: string | undefined;
   onClose: () => void;
   onOpenTask: (taskId: string) => void;
+  /**
+   * Phone/tablet (plan Task 3.1): drop the fixed side-column width/border so the
+   * panel fills the `FullScreenDetail` container. Desktop leaves it unset.
+   */
+  fullScreen?: boolean;
 }) {
   const { data: task, isLoading } = useProjectTask(projectId, taskId);
   const { data: comments } = useComments(taskId);
@@ -225,7 +231,13 @@ export function BoardTaskPanel({
   };
 
   return (
-    <aside className="flex h-full w-[380px] shrink-0 animate-[slidein_.15s_ease-out] flex-col border-l border-border bg-surface">
+    <aside
+      className={
+        fullScreen
+          ? 'flex h-full w-full flex-col bg-surface'
+          : 'flex h-full w-[380px] shrink-0 animate-[slidein_.15s_ease-out] flex-col border-l border-border bg-surface'
+      }
+    >
       <div className="flex h-12 shrink-0 items-center justify-between border-b border-border px-5">
         <span className="text-xs text-muted">Task</span>
         <div className="flex items-center gap-3 text-muted">

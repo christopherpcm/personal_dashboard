@@ -8,10 +8,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, FolderKanban, LogOut, Plus, Settings } from 'lucide-react';
 import { useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../../auth/AuthContext';
+import { Sheet } from '../../components/ui/Sheet';
 import { useFocusTrap } from '../../lib/a11y/focusTrap';
+import { useBreakpoint } from '../../lib/useBreakpoint';
 import { useWorkspaceStore } from '../../store/workspaceStore';
 import { useProjectList, useWorkspaceRole } from '../projects/hooks';
 
@@ -40,7 +43,9 @@ export function ProfileMenu() {
   const [newName, setNewName] = useState('');
   const [busy, setBusy] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(panelRef, open, () => setOpen(false));
+  const { isPhone } = useBreakpoint();
+  // On phone the Sheet primitive owns the focus trap (Esc / scrim close).
+  useFocusTrap(panelRef, open && !isPhone, () => setOpen(false));
 
   const submitNewWorkspace = async () => {
     const name = newName.trim();
@@ -94,12 +99,7 @@ export function ProfileMenu() {
       </button>
 
       {open && (
-        <div
-          ref={panelRef}
-          role="menu"
-          aria-label="Account"
-          className="fixed left-16 top-3 z-50 flex max-h-[calc(100vh-24px)] w-72 flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-[var(--shadow)]"
-        >
+        <PanelShell isPhone={isPhone} panelRef={panelRef} onClose={() => setOpen(false)}>
           {/* Identity */}
           <div className="flex items-center gap-3 border-b border-border px-4 py-3.5">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#8D6E63] text-base font-semibold text-white">
@@ -141,7 +141,9 @@ export function ProfileMenu() {
                   className="flex w-full items-center gap-2 px-4 py-1.5 text-left text-sm text-text hover:bg-surface-hover"
                 >
                   <span className="min-w-0 flex-1 truncate">{w.name}</span>
-                  {w.id === activeWorkspaceId && <Check size={14} className="shrink-0 text-accent" />}
+                  {w.id === activeWorkspaceId && (
+                    <Check size={14} className="shrink-0 text-accent" />
+                  )}
                 </button>
               ))}
               {role === 'global_admin' &&
@@ -241,8 +243,43 @@ export function ProfileMenu() {
               Sign out
             </button>
           </div>
-        </div>
+        </PanelShell>
       )}
+    </div>
+  );
+}
+
+/**
+ * Container for the menu body (plan Task 5.1): a full-width bottom Sheet on
+ * phone, the unchanged anchored popover on tablet/desktop. Content is identical
+ * either way — only the shell swaps.
+ */
+function PanelShell({
+  isPhone,
+  panelRef,
+  onClose,
+  children,
+}: {
+  isPhone: boolean;
+  panelRef: RefObject<HTMLDivElement>;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  if (isPhone) {
+    return (
+      <Sheet open onClose={onClose} label="Account">
+        <div className="flex max-h-[85dvh] flex-col">{children}</div>
+      </Sheet>
+    );
+  }
+  return (
+    <div
+      ref={panelRef}
+      role="menu"
+      aria-label="Account"
+      className="fixed left-16 top-3 z-50 flex max-h-[calc(100dvh-24px)] w-72 flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-[var(--shadow)]"
+    >
+      {children}
     </div>
   );
 }

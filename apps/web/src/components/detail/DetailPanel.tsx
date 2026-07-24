@@ -178,8 +178,12 @@ function dueLabel(task: Task): string {
  * Zone 4 — right detail panel (plan.md §6.1 detail pane): editable title and
  * description, priority picker, §10.4 date-picker popover, nested subtasks,
  * checklist, tag assignment, status transitions, trash/restore.
+ *
+ * `fullScreen` (phone/tablet, plan Task 3.1) drops the side-column width/border
+ * so the panel fills {@link FullScreenDetail}'s container. Desktop leaves it
+ * unset and the panel renders byte-for-byte as before.
  */
-export function DetailPanel() {
+export function DetailPanel({ fullScreen = false }: { fullScreen?: boolean }) {
   const selectedTaskId = useUiStore((s) => s.selectedTaskId);
   const selectTask = useUiStore((s) => s.selectTask);
   const { data: task } = useTask(selectedTaskId);
@@ -210,7 +214,13 @@ export function DetailPanel() {
 
   if (!selectedTaskId || !task) {
     return (
-      <aside className="hidden h-full w-[34%] min-w-[320px] max-w-[460px] shrink-0 items-center justify-center border-l border-border bg-canvas lg:flex">
+      <aside
+        className={
+          fullScreen
+            ? 'flex h-full w-full items-center justify-center bg-canvas'
+            : 'hidden h-full w-[34%] min-w-[320px] max-w-[460px] shrink-0 items-center justify-center border-l border-border bg-canvas lg:flex'
+        }
+      >
         <Watermark />
       </aside>
     );
@@ -240,7 +250,13 @@ export function DetailPanel() {
   };
 
   return (
-    <aside className="flex h-full w-[34%] min-w-[320px] max-w-[460px] shrink-0 animate-[slidein_.15s_ease-out] flex-col border-l border-border bg-surface">
+    <aside
+      className={
+        fullScreen
+          ? 'flex h-full w-full flex-col bg-surface'
+          : 'flex h-full w-[34%] min-w-[320px] max-w-[460px] shrink-0 animate-[slidein_.15s_ease-out] flex-col border-l border-border bg-surface'
+      }
+    >
       {/* header: checkbox + date + actions */}
       <div className="flex h-12 shrink-0 items-center gap-3 border-b border-border px-5">
         <button

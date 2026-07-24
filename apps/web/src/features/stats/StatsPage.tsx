@@ -17,9 +17,7 @@ import {
   YAxis,
 } from 'recharts';
 
-import { useAuth } from '../../auth/AuthContext';
-import { OfflineBanner } from '../../components/OfflineBanner';
-import { IconRail } from '../../components/rail/IconRail';
+import { ResponsiveShell } from '../../components/layout/ResponsiveShell';
 import { Sidebar } from '../../components/sidebar/Sidebar';
 import { useWorkspaceStore } from '../../store/workspaceStore';
 import { usePersonalStats, useRefreshStats } from './api';
@@ -265,40 +263,34 @@ function DashboardBody({ days }: { days: number }) {
 }
 
 export function StatsPage() {
-  const { offline } = useAuth();
   const workspaceReady = useWorkspaceStore((s) => s.activeWorkspaceId !== null);
   const [range, setRange] = useState<RangeKey>('30d');
 
   return (
-    <div className="flex h-full flex-col">
-      {offline && <OfflineBanner />}
-      <div className="flex min-h-0 flex-1">
-        <IconRail />
-        <Sidebar />
-        <main className="min-w-0 flex-1 overflow-y-auto bg-canvas">
-          <div className="mx-auto w-full max-w-6xl px-5 py-4">
-            <div className="mb-3 flex items-center gap-3">
-              <h1 className="text-lg font-semibold text-text">Statistics</h1>
-              <div className="ml-auto">
-                <PresetPills
-                  options={[
-                    { key: '7d', label: 'Last 7 days' },
-                    { key: '30d', label: 'Last 30 days' },
-                    { key: '90d', label: 'Last 90 days' },
-                  ]}
-                  value={range}
-                  onChange={setRange}
-                />
-              </div>
+    <ResponsiveShell sidebar={<Sidebar />} detail={null}>
+      <main className="min-w-0 flex-1 overflow-y-auto bg-canvas">
+        <div className="mx-auto w-full max-w-6xl px-5 py-4">
+          <div className="mb-3 flex items-center gap-3">
+            <h1 className="text-lg font-semibold text-text">Statistics</h1>
+            <div className="ml-auto">
+              <PresetPills
+                options={[
+                  { key: '7d', label: 'Last 7 days' },
+                  { key: '30d', label: 'Last 30 days' },
+                  { key: '90d', label: 'Last 90 days' },
+                ]}
+                value={range}
+                onChange={setRange}
+              />
             </div>
-            {workspaceReady ? (
-              <DashboardBody days={RANGE_DAYS[range]} />
-            ) : (
-              <p className="py-8 text-sm text-faint">Loading workspace…</p>
-            )}
           </div>
-        </main>
-      </div>
-    </div>
+          {workspaceReady ? (
+            <DashboardBody days={RANGE_DAYS[range]} />
+          ) : (
+            <p className="py-8 text-sm text-faint">Loading workspace…</p>
+          )}
+        </div>
+      </main>
+    </ResponsiveShell>
   );
 }

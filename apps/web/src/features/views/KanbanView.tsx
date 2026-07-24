@@ -22,6 +22,7 @@ import { useMemo, useState } from 'react';
 import { useReorderTask, useToggleComplete, useUpdateTask } from '../../data/hooks';
 import type { List, Priority, Task, TaskStatus } from '../../data/types';
 import { formatDue } from '../../lib/dates';
+import { useBreakpoint } from '../../lib/useBreakpoint';
 import { useUiStore } from '../../store/uiStore';
 import {
   KANBAN_STATUSES,
@@ -147,6 +148,9 @@ export function KanbanView({
   const [groupBy, setGroupBy] = useState<GroupBy>('status');
   const [activeId, setActiveId] = useState<string | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  // Phone: one column at a time behind a segmented switcher (plan Task 4.1).
+  const { isPhone } = useBreakpoint();
+  const [phoneKey, setPhoneKey] = useState<string | null>(null);
 
   const columnDefs =
     groupBy === 'status'
@@ -173,6 +177,12 @@ export function KanbanView({
   }, [tasks, groupBy]);
 
   const activeTask = activeId ? tasks.find((t) => t.id === activeId) : undefined;
+
+  // Selected phone column, falling back to the first when `groupBy` changed the
+  // available keys (or nothing has been picked yet).
+  const activeKey =
+    (phoneKey && columnDefs.some((d) => d.key === phoneKey) ? phoneKey : columnDefs[0]?.key) ?? '';
+  const visibleDefs = isPhone ? columnDefs.filter((d) => d.key === activeKey) : columnDefs;
 
   function columnKeyOf(task: Task): string {
     return groupBy === 'status' ? (task.status === 'wontdo' ? 'done' : task.status) : task.priority;
@@ -220,7 +230,7 @@ export function KanbanView({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="mb-2 flex items-center gap-2 text-xs text-muted">
         <span>Group by</span>
         {(['status', 'priority'] as const).map((g) => (
@@ -235,13 +245,39 @@ export function KanbanView({
           </button>
         ))}
       </div>
+      {isPhone && (
+        <div
+          role="tablist"
+          aria-label="Kanban column"
+          className="mb-2 flex shrink-0 items-center gap-1 overflow-x-auto pb-1 text-xs"
+        >
+          {columnDefs.map((def) => (
+            <button
+              key={def.key}
+              role="tab"
+              aria-selected={def.key === activeKey}
+              onClick={() => setPhoneKey(def.key)}
+              className={`flex shrink-0 items-center gap-1.5 rounded px-2.5 py-1.5 ${
+                def.key === activeKey ? 'bg-selected text-text' : 'text-muted hover:bg-surface-hover'
+              }`}
+            >
+              <span>{def.label}</span>
+              <span className="text-faint">{(columns[def.key] ?? []).length}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <DndContext
         sensors={sensors}
         onDragStart={(e: DragStartEvent) => setActiveId(String(e.active.id))}
         onDragEnd={handleDragEnd}
       >
-        <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-2">
-          {columnDefs.map((def) => {
+        <div
+          className={`flex min-h-0 min-w-0 flex-1 gap-3 overflow-x-auto pb-2 ${
+            isPhone ? 'flex-col' : ''
+          }`}
+        >
+          {visibleDefs.map((def) => {
             const colTasks = columns[def.key] ?? [];
             return (
               <Column

@@ -12,13 +12,15 @@ import listPlugin from '@fullcalendar/list';
 import interactionPlugin, { Draggable } from '@fullcalendar/interaction';
 import type { EventContentArg, EventDropArg, EventInput } from '@fullcalendar/core';
 import type { DropArg } from '@fullcalendar/interaction';
-import { ChevronDown, ChevronLeft, ChevronRight, GripVertical, Wand2 } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, GripVertical, Inbox, Wand2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 
 import { AutoScheduleButton } from '../autoschedule/AutoScheduleButton';
+import { Sheet } from '../../components/ui/Sheet';
 import { useTasks, useTasksInRange, useUpdateTask } from '../../data/hooks';
 import type { List, Task } from '../../data/types';
+import { currentTier, useBreakpoint } from '../../lib/useBreakpoint';
 import { useBusyOverlay } from '../calendarSync/useBusyOverlay';
 import { isDone, taskColor } from './taskViewHelpers';
 import './calendar.css';
@@ -130,8 +132,12 @@ function renderEvent(arg: EventContentArg) {
   );
 }
 
-/** Right tray of open tasks without a due date; drag one onto the grid. */
-function UnscheduledTray({ tasks }: { tasks: Task[] }) {
+/**
+ * Tray of open tasks without a due date; drag one onto the grid. Rendered as the
+ * right-hand side column on desktop and inside a bottom `Sheet` on phone/tablet
+ * (plan Phase 4, Task 4.2) — touch DnD onto the grid isn't expected there.
+ */
+function UnscheduledTray({ tasks, variant = 'aside' }: { tasks: Task[]; variant?: 'aside' | 'sheet' }) {
   const trayRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -145,7 +151,13 @@ function UnscheduledTray({ tasks }: { tasks: Task[] }) {
   }, []);
 
   return (
-    <aside className="flex w-56 shrink-0 flex-col border-l border-border pl-3">
+    <aside
+      className={
+        variant === 'sheet'
+          ? 'flex max-h-[75dvh] flex-col p-4'
+          : 'flex w-56 shrink-0 flex-col border-l border-border pl-3'
+      }
+    >
       <div className="mb-2 text-xs font-semibold text-muted">Unscheduled</div>
       <div ref={trayRef} className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
         {tasks.map((t) => (
@@ -162,9 +174,11 @@ function UnscheduledTray({ tasks }: { tasks: Task[] }) {
           <p className="px-1 text-xs text-faint">Every open task is scheduled.</p>
         )}
       </div>
-      <p className="mt-2 shrink-0 text-[11px] leading-snug text-faint">
-        Drag a task onto the calendar to schedule it.
-      </p>
+      {variant === 'aside' && (
+        <p className="mt-2 shrink-0 text-[11px] leading-snug text-faint">
+          Drag a task onto the calendar to schedule it.
+        </p>
+      )}
     </aside>
   );
 }
@@ -179,8 +193,14 @@ export function CalendarView({
   const calRef = useRef<FullCalendar>(null);
   const update = useUpdateTask();
 
-  const [calView, setCalView] = useState<CalView>('month');
+  // Phone opens on the agenda (list) view — a month grid is unreadable at 375px.
+  // The view switcher stays, so month/week/day remain one tap away.
+  const { isDesktop } = useBreakpoint();
+  const [calView, setCalView] = useState<CalView>(() =>
+    currentTier() === 'phone' ? 'agenda' : 'month',
+  );
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
+  const [trayOpen, setTrayOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
 
@@ -240,7 +260,7 @@ export function CalendarView({
     <div className="flex min-h-0 flex-1 gap-3">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* toolbar: view dropdown + title + nav (§10.3 top-right controls) */}
-        <div className="mb-2 flex shrink-0 items-center gap-3">
+        <div className="mb-2 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 lg:flex-nowrap">
           <div className="relative">
             <button
               onClick={() => setViewMenuOpen((o) => !o)}
@@ -283,6 +303,17 @@ export function CalendarView({
             </button>
           )}
           <div className="ml-auto flex items-center gap-1">
+            {!isDesktop && (
+              <button
+                onClick={() => setTrayOpen(true)}
+                aria-label="Unscheduled tasks"
+                title="Unscheduled tasks"
+                className="flex items-center gap-1.5 rounded border border-border px-2 py-1 text-xs text-muted transition-colors hover:bg-surface-hover hover:text-text"
+              >
+                <Inbox size={13} />
+                {unscheduled.length}
+              </button>
+            )}
             <AutoScheduleButton />
             <button
               aria-label="Previous"
@@ -343,7 +374,13 @@ export function CalendarView({
         </div>
       </div>
 
-      <UnscheduledTray tasks={unscheduled} />
+      {isDesktop ? (
+        <UnscheduledTray tasks={unscheduled} />
+      ) : (
+        <Sheet open={trayOpen} onClose={() => setTrayOpen(false)} label="Unscheduled tasks">
+          <UnscheduledTray tasks={unscheduled} variant="sheet" />
+        </Sheet>
+      )}
     </div>
   );
 }

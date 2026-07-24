@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { useLists, useTags } from '../../data/hooks';
+import { useBreakpoint } from '../../lib/useBreakpoint';
 import { useUiStore } from '../../store/uiStore';
 import { PRIORITY_COLOR, PRIORITY_COLUMNS } from '../views/taskViewHelpers';
 import { useListUx } from './ListUxContext';
@@ -65,6 +66,8 @@ export function BatchBar() {
   const viewId = ctx?.viewId ?? '';
   const selectionIds = useUiStore((s) => s.selectionByView[viewId]);
   const clearSelection = useUiStore((s) => s.clearSelection);
+  const selectedTaskId = useUiStore((s) => s.selectedTaskId);
+  const { isDesktop } = useBreakpoint();
   const actions = useTaskActions();
   const { data: lists } = useLists();
   const { data: tags } = useTags();
@@ -95,6 +98,10 @@ export function BatchBar() {
   }, [menu]);
 
   if (!ctx || count === 0) return null;
+  // On phone/tablet the task detail is a full-screen overlay (z-40). This bar is
+  // z-[60], so it would float over that focused view — step aside while it is
+  // open. Desktop shows the detail as an in-flow column, so nothing changes.
+  if (!isDesktop && selectedTaskId) return null;
 
   const finish = (result: Promise<void> | void) => {
     void Promise.resolve(result);

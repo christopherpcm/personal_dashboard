@@ -10,6 +10,8 @@ import { useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { addDays, differenceInCalendarDays, format, isSameDay, startOfDay } from 'date-fns';
 
+import { useBreakpoint } from '../../../lib/useBreakpoint';
+
 export interface GanttItem {
   id: string;
   title: string;
@@ -36,7 +38,9 @@ export type GanttCommit =
 
 const DAY_W = 70;
 const ROW_H = 36;
-const LABEL_W = 220;
+/** Sticky task-label column width — narrowed on phone (plan Phase 4, Task 4.3). */
+const LABEL_W_DESKTOP = 220;
+const LABEL_W_PHONE = 120;
 
 interface DragState {
   itemId: string;
@@ -76,6 +80,8 @@ export function GanttChart({
   onRemoveDependency?: (dep: GanttDependency) => void;
   readOnlyIds?: ReadonlySet<string>;
 }) {
+  const { isPhone } = useBreakpoint();
+  const LABEL_W = isPhone ? LABEL_W_PHONE : LABEL_W_DESKTOP;
   const rangeStart = startOfDay(from);
   const dayCount = differenceInCalendarDays(startOfDay(to), rangeStart) + 1;
   const days = useMemo(
@@ -171,8 +177,13 @@ export function GanttChart({
   const gridH = geoms.length * ROW_H;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-border">
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-border">
+      {/* Height-bounded on phone so the grid scrolls inside itself rather than
+          stretching the page when the flex parent has no definite height. */}
+      <div
+        ref={scrollRef}
+        className={`min-h-0 flex-1 overflow-auto ${isPhone ? 'max-h-[70dvh]' : ''}`}
+      >
         <div style={{ width: LABEL_W + gridW, minWidth: '100%' }}>
           {/* header: month row + day row */}
           <div className="sticky top-0 z-20 flex border-b border-border bg-canvas">

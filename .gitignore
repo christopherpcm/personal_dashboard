@@ -21,3 +21,6 @@ test-results/
 # misc
 .DS_Store
 Thumbs.db
+
+# agent/editor local config
+.claude/

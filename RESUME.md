@@ -116,7 +116,7 @@ plan: docs/superpowers/plans/2026-07-23-email-notifications.md.
 ## Email notifications + prod hardening (2026-07-24) — DEPLOYED to prod
 Merged to main + deployed: PR #2 (subtasks/permissions/calendar/ECS), #3 (CI fix),
 #4 (email notifications + cross-account SES), #5 (DB secret rotation resilience).
-Prod on ECS Express Mode service flowtick-4c6f (task def :9+), 458 tests green.
+Prod on ECS Express Mode service flowtick-4c6f (task def :9+), 462 tests green.
 
 - **Email (SES) LIVE, cross-account**: app (acct 357644040319) assumes
   `arn:aws:iam::628316169362:role/flowtick-ses-sender` (env SES_ROLE_ARN) to send via
@@ -162,3 +162,34 @@ and shipped the Secrets Manager runtime provider (PR #5) so it can't recur.
     CUSTOM_DOMAIN_CERT_ARN=arn:aws:acm:us-east-1:357644040319:certificate/34813aa0-61e7-4cdf-afc8-fdff7eeeadab
     WAF_ACL_ARN=arn:aws:wafv2:us-east-1:357644040319:regional/webacl/flowtick-waf/5a78b151-33ad-4c88-be96-9b619e132874
 - Email confirmed delivering (cross-account SES) from no-reply@flowtick.pcmtech.com.
+
+## Responsive UI overhaul (2026-07-24/25, branch `feat/responsive-ui`) — code complete
+Spec: `docs/superpowers/specs/2026-07-24-responsive-ui-design.md`; plan:
+`docs/superpowers/plans/2026-07-24-responsive-ui.md` (Phases 1–5, all done).
+- **Tiers** (`apps/web/src/lib/useBreakpoint.ts`): phone `<640` / tablet `640–1023` /
+  desktop `≥1024` — Tailwind `sm:`/`lg:` does the work; the hook only drives the few
+  structural swaps CSS can't express. **Desktop (≥1024) is deliberately unchanged.**
+- **Shared shell** `components/layout/ResponsiveShell.tsx` — every route (task views +
+  the 8 standalone pages) renders through it; it owns the rail/sidebar/nav/detail zones.
+- **Mobile nav** `components/nav/`: BottomTabBar (phone, 5 tabs + "More" sheet, 44px
+  targets, safe-area padding), MobileHeader (phone+tablet: hamburger, section title,
+  search/bell/profile on phone), NavDrawer (slide-in Sidebar, focus-trapped).
+- **Detail as full screen** on phone/tablet (personal + project task panels); side panel
+  on desktop.
+- **Heavy views**: kanban status switcher on phone; calendar agenda (`listWeek`) default +
+  Unscheduled tray in a sheet; gantt narrower labels + bounded scroll; backlog hides
+  secondary meta; stats matrices wrapped in bounded `overflow-x-auto`.
+- **Overlays as sheets** (`components/ui/Sheet.tsx`): "More" menu, calendar tray, and on
+  phone the command palette / notifications / profile menu render their existing content
+  in a full-width bottom sheet (tablet/desktop keep the popovers). Rail search dropdown
+  is width-safe on phone.
+- **Gates green**: `pnpm typecheck`, `pnpm lint`, `pnpm test` (462 tests), `pnpm build`
+  all EXIT 0. Width sweep at 375/800/1280 on the reachable surface: no horizontal body
+  scroll, no console errors.
+- **PENDING THE USER — authenticated visual pass.** Local + prod sit behind Cognito, which
+  the agent can't log into, so only the login screen was verifiable in a browser. Please
+  walk Today / Calendar / a Project board / Gantt / Stats / Settings and open a task on a
+  real phone and tablet (and check the ⌘K palette, bell and profile sheets). Also worth a
+  look: `env(safe-area-inset-*)` padding is in place but only takes effect with
+  `viewport-fit=cover` in `apps/web/index.html` (deliberately NOT added — adding it would
+  push content under the status bar/notch and needs a device to tune).

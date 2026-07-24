@@ -37,6 +37,10 @@ interface UiState {
   toggleSidebar: () => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
 
+  /** Mobile/tablet nav drawer open state (ephemeral; toggled by the hamburger). */
+  navDrawerOpen: boolean;
+  setNavDrawerOpen: (open: boolean) => void;
+
   // -- List-UX: keyboard triage + multi-select (ephemeral, per view) ---------
 
   /** Keyboard-triage highlighted task id, keyed by viewId. */
@@ -87,6 +91,9 @@ export const useUiStore = create<UiState>()(
       sidebarCollapsed: false,
       toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
       setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
+
+      navDrawerOpen: false,
+      setNavDrawerOpen: (open) => set({ navDrawerOpen: open }),
 
       highlightByView: {},
       setHighlight: (viewId, id) =>

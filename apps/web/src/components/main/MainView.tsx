@@ -225,7 +225,10 @@ export function MainView({ view }: { view: TaskView }) {
       <header className="flex h-14 shrink-0 items-center gap-3 px-5">
         <button
           onClick={toggleSidebar}
-          className="text-muted hover:text-text"
+          // Sidebar collapse only exists on the desktop tier; phone/tablet use the
+          // NavDrawer, where this toggle would be a no-op that still mutates the
+          // persisted desktop preference.
+          className="hidden text-muted hover:text-text lg:block"
           aria-label={sidebarCollapsed ? 'Show sidebar' : 'Collapse sidebar'}
           title={sidebarCollapsed ? 'Show sidebar' : 'Collapse sidebar'}
         >
