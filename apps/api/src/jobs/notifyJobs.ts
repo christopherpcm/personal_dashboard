@@ -32,6 +32,7 @@ import { configurePushService, sendPushToUser } from '../notify/pushService';
 import { configureEmailService, sendEmailToUser } from '../notify/emailService';
 import { renderReminderEmail, renderDigestEmail } from '../notify/emailTemplates';
 import { signUnsubscribeToken } from '../notify/unsubscribeToken';
+import { safeFetch } from '../notify/safeFetch';
 
 /** Resolve the SPA base URL the same way apps/api/src/env.ts does. */
 function resolveAppUrl(): string {
@@ -184,6 +185,22 @@ export type FetchLike = (url: string, init?: { signal?: AbortSignal }) => Promis
   text: () => Promise<string>;
 }>;
 
+/**
+ * The DEFAULT fetcher for user-supplied iCal URLs — SSRF-guarded (audit H-3).
+ * Never swap this for bare `fetch`: `icalUrl` is attacker-controlled, and
+ * global fetch will happily dial 169.254.169.254 or any internal host. Tests
+ * inject their own FetchLike, or relax the private-address rule via
+ * configureOutboundFetch.
+ */
+const guardedIcalFetch: FetchLike = async (url, init) => {
+  const res = await safeFetch(url, {
+    ...(init?.signal ? { signal: init.signal } : {}),
+    timeoutMs: FETCH_TIMEOUT_MS,
+    accept: 'text/calendar, text/plain;q=0.9, */*;q=0.5',
+  });
+  return { ok: res.ok, status: res.status, text: async () => res.body };
+};
+
 /** Parse ICS text into the cached-event shape (sorted by start). */
 export function parseIcsToEvents(icsText: string): CachedCalendarEvent[] {
   const parsed = ical.sync.parseICS(icsText);
@@ -219,7 +236,7 @@ export function parseIcsToEvents(icsText: string): CachedCalendarEvent[] {
 export async function fetchCalendarSubscription(
   db: Db,
   sub: Pick<CalendarSubscriptionRow, 'id' | 'icalUrl'>,
-  fetchImpl: FetchLike = fetch,
+  fetchImpl: FetchLike = guardedIcalFetch,
 ): Promise<{ ok: boolean; error?: string }> {
   const jobs = calendarSubsJobRepo(db);
   try {
@@ -237,7 +254,7 @@ export async function fetchCalendarSubscription(
 
 export async function runIcalFetch(
   { db }: Pick<NotifyJobDeps, 'db'>,
-  fetchImpl: FetchLike = fetch,
+  fetchImpl: FetchLike = guardedIcalFetch,
 ): Promise<{ fetched: number; failed: number }> {
   const subs = await calendarSubsJobRepo(db).allSubscriptions();
   let fetched = 0;

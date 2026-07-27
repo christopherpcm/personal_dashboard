@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { createDb, createSql } from '@flowtick/db';
 import type { Db, Sql } from '@flowtick/db';
 import { runIcalFetch } from '../src/jobs/notifyJobs';
+import { configureOutboundFetch, resetOutboundFetch } from '../src/notify/safeFetch';
 import type { RunningServer } from '../src/server';
 import { api, createWorkspaceViaApi, devLogin, startTestServer } from './helpers';
 
@@ -50,6 +51,9 @@ describe.skipIf(!dbUrl)('calendar subscriptions (integration)', () => {
   let serveError = false;
 
   beforeAll(async () => {
+    // The ICS fixture below is served from loopback, which the SSRF guard
+    // (audit H-3) blocks by default. Opt in for this suite only.
+    configureOutboundFetch({ allowPrivateHosts: true });
     server = await startTestServer(dbUrl);
     base = server.url;
     sql = createSql(dbUrl, { max: 2 });
@@ -71,6 +75,7 @@ describe.skipIf(!dbUrl)('calendar subscriptions (integration)', () => {
   });
 
   afterAll(async () => {
+    resetOutboundFetch();
     await new Promise<void>((resolve) => icsServer.close(() => resolve()));
     await server?.close();
     await sql?.end({ timeout: 5 });
