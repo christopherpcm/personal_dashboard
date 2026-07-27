@@ -1,6 +1,9 @@
 # FlowTick — Security Audit & SBOM Analysis
 
-**Date:** 2026-07-28  **Commit:** `78e742c` (main, clean tree)
+**Date:** 2026-07-28  **Audited commit:** `78e742c` (main, clean tree)
+**STATUS: ALL 20 FINDINGS REMEDIATED** on branch `security/audit-remediation-2026-07`
+(commits `d523057`, `f84a91f`, `a58d4e9`, `ab2aacf`). See "Remediation record" at
+the end for what shipped, what was verified live, and the one documented exception.
 **Scope:** whole application — `apps/api`, `apps/web`, `packages/shared`, `packages/db`, `deploy/`, CI, dependency tree (580 packages / 160 production).
 **Method:** manual source review of every auth, authorization, injection, and data-flow path + `pnpm audit` dependency analysis. No exploits were executed against production.
 
@@ -378,3 +381,78 @@ Ship 1–4 as one PR ("authorization hardening") with tests that assert a non-as
 - `icalUrl` of `http://169.254.169.254/…`, `http://127.0.0.1:8080/…`, and a public URL that 302s to a private one → all rejected (H-3).
 - A task titled `=1+1` round-trips through export as `'=1+1` (M-2).
 - An unsubscribe token older than `exp` → 400 (M-6).
+
+---
+
+# Remediation record (2026-07-28)
+
+All 20 findings are closed on `security/audit-remediation-2026-07`, in four
+commits matching the waves above. Baseline was 471 tests; the branch lands
+**553 green** with typecheck, lint, build and the new production audit gate all
+passing.
+
+| # | Finding | Fix | Commit |
+|---|---|---|---|
+| C-1 | Account takeover via email collision | Same-sub-only fallback; different sub -> 409 + error log | `d523057` |
+| H-1 | Project-task authz bypass | `mustGetWritable`/`assertWritable` in taskRepo; 4 tautological helpers deleted | `d523057` |
+| H-2 | Mass task theft | Project tasks cannot be re-homed to a personal list; bulk ops skip unwritable rows | `d523057` |
+| H-3 | SSRF via iCal URL | `notify/safeFetch.ts`: scheme + address allowlist, pinned connect, per-hop redirect re-validation, body cap | `f84a91f` |
+| M-1 | `email_verified` unchecked | Required in `CognitoVerifier` | `d523057` |
+| M-2 | CSV formula injection | `csvEscape` neutralizes `= + - @ TAB CR`; import strips the guard | `f84a91f` |
+| M-3 | No security headers | `secureHeaders()` + CSP with a hash derived from the built index.html | `f84a91f` |
+| M-4 | Plaintext prod secrets | deploy.sh partitions env vs Secrets Manager `valueFrom` + scoped exec-role policy | `a58d4e9` |
+| M-5 | Plaintext OAuth tokens | AES-256-GCM in the repo layer, `enc:v1:` prefix so legacy rows need no backfill | `a58d4e9` |
+| M-6 | Eternal unsubscribe tokens / GET mutates | Signed 30-day `exp`; GET confirms, POST writes | `f84a91f` |
+| M-7 | `react-router-dom` advisory | 6.30.4 -> 7.18.1 (see exception below) | `d523057` |
+| M-8 | Root container | `USER node` + `--chown` on COPYs | `a58d4e9` |
+| M-9 | No DB TLS | `resolveSslOption`: remote hosts default to `require`, loopback untouched | `a58d4e9` |
+| L-1 | Cross-project dependency delete | Both task ids validated against the path project | `ab2aacf` |
+| L-2 | Ungated stats refresh | Requires `workspace.manageSettings` | `ab2aacf` |
+| L-3 | Hardcoded dev JWT secret | Random per-process fallback | `ab2aacf` |
+| L-4 | App Lock framing | Relabelled as an explicit non-boundary | `ab2aacf` |
+| L-5 | `@hono/node-server` traversal | 1.19.14 -> 2.0.12 | `ab2aacf` |
+| L-6 | `postcss` traversal | -> 8.5.18 | `d523057` |
+| L-7 | Dev-only transitive CVEs | Covered by the advisory (non-blocking) CI audit step | `ab2aacf` |
+
+### Verified live, not just unit-tested
+Against an isolated stack (embedded Postgres + API on random ports, never
+touching 8787/5433):
+- An attacker `sub` presenting an existing user's email gets **409**, not that
+  user's account.
+- `http://169.254.169.254/...` and `file:///etc/passwd` as `icalUrl` -> **400**,
+  no row created.
+- All four key security headers present; in a real browser the SPA mounts, the
+  hash-allowlisted theme script runs, there are zero console errors, and an
+  **injected inline `<script>` does not execute**.
+- A `=cmd|...` task title comes back from CSV export apostrophe-prefixed.
+- `GET /v1/notify/unsubscribe` no longer mutates.
+
+### Two bugs the tests caught that reading the code did not
+Worth recording, because both are easy to reintroduce:
+1. **Node skips the `lookup` hook entirely for literal IPs.** The first SSRF
+   guard validated DNS answers and would have let a bare
+   `http://169.254.169.254/` straight through. Literal addresses must be
+   classified synchronously.
+2. **`URL.hostname` keeps IPv6 brackets** (`"[::1]"`), so the loopback check
+   silently failed and a v6 dev connection string would have been forced to
+   TLS. The same trap applies to IPv4-mapped forms, which `new URL()`
+   normalizes to hex (`[::ffff:a9fe:a9fe]`).
+
+### The one open exception
+`GHSA-qwww-vcr4-c8h2` (react-router, high) is recorded in
+`pnpm-workspace.yaml` under `auditConfig.ignoreGhsas` with its justification.
+The v6 line was never patched for the open-redirect->XSS (6.30.5 does not
+exist), so v7 was the only way forward; v7 in turn carries this RSC-mode CSRF
+advisory, patched only in v8, which requires React >=19.2.7. **It does not
+apply here** — FlowTick is a pure SPA (`BrowserRouter`, no
+`createStaticHandler`, no loaders/actions, no `@react-router/dev`), so there is
+no server-side action for a CSRF to reach. It clears when the app moves to
+React 19 + react-router 8, which is a framework migration to schedule on its
+own merits.
+
+### Follow-ups not in scope of this remediation
+- **httpOnly-cookie token storage** to retire the `localStorage` exposure
+  entirely (M-3 bounds the blast radius; it does not eliminate the exposure).
+- **ECR enhanced scanning** (Inspector) — covers the `node:22-slim` OS layer,
+  which `pnpm audit` cannot see. An AWS console/IaC change, not a code change.
+- **React 19 + react-router 8**, which clears the exception above.
