@@ -41,12 +41,77 @@ aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS 
 docker push "$ECR_URI:$GIT_SHA"
 
 echo "==> 4/5 Build container + network configuration from $ENV_FILE"
-# KEY=value lines -> [{"name":"KEY","value":"value"}, ...] (skips blanks/comments).
-ENV_JSON=$(grep -v '^\s*#' "$ENV_FILE" | grep '=' | jq -Rn '
-  [inputs | select(length > 0) | split("=") | {name: .[0], value: (.[1:] | join("="))}]
-')
-PRIMARY_CONTAINER=$(jq -n --arg image "$ECR_URI:$GIT_SHA" --argjson port "$CONTAINER_PORT" --argjson env "$ENV_JSON" \
-  '{image: $image, containerPort: $port, environment: $env}')
+# SECURITY (audit finding M-4, docs/security-audit-2026-07-28.md):
+# Task-definition `environment` values are stored in PLAINTEXT and readable by
+# anyone holding ecs:DescribeTaskDefinition — a common read-only grant — and
+# every past revision keeps them forever. Sensitive keys must therefore travel
+# as `secrets` (valueFrom -> Secrets Manager / SSM), which ECS resolves at task
+# start and never persists in the definition.
+#
+# SENSITIVE_KEYS below are pushed to Secrets Manager (one secret per key, under
+# /flowtick/<key>) and referenced by ARN; everything else stays plain config.
+# Set SKIP_SECRET_SYNC=1 to reference existing secrets without rewriting their
+# values (e.g. when they are rotated out of band).
+SENSITIVE_KEYS="DATABASE_URL VAPID_PRIVATE_KEY GOOGLE_CLIENT_SECRET MS_CLIENT_SECRET UNSUBSCRIBE_SECRET"
+
+is_sensitive() {
+  case " $SENSITIVE_KEYS " in *" $1 "*) return 0 ;; *) return 1 ;; esac
+}
+
+ENV_ENTRIES="[]"
+SECRET_ENTRIES="[]"
+while IFS= read -r line; do
+  case "$line" in ''|\#*) continue ;; esac
+  case "$line" in *=*) ;; *) continue ;; esac
+  key="${line%%=*}"
+  value="${line#*=}"
+  [ -n "$value" ] || continue   # blank => feature stays dormant; don't ship an empty secret
+  if is_sensitive "$key"; then
+    secret_name="/flowtick/${key}"
+    if [ "${SKIP_SECRET_SYNC:-0}" != "1" ]; then
+      # create-or-update, idempotent
+      aws secretsmanager create-secret --region "$AWS_REGION" --name "$secret_name" \
+        --secret-string "$value" >/dev/null 2>&1 \
+      || aws secretsmanager put-secret-value --region "$AWS_REGION" --secret-id "$secret_name" \
+        --secret-string "$value" >/dev/null
+    fi
+    secret_arn=$(aws secretsmanager describe-secret --region "$AWS_REGION" \
+      --secret-id "$secret_name" --query ARN --output text)
+    [ -n "$secret_arn" ] && [ "$secret_arn" != "None" ] || {
+      echo "Could not resolve secret $secret_name — check IAM permissions"; exit 1; }
+    SECRET_ENTRIES=$(jq -n --argjson acc "$SECRET_ENTRIES" --arg n "$key" --arg v "$secret_arn" \
+      '$acc + [{name: $n, valueFrom: $v}]')
+    echo "    $key -> Secrets Manager ($secret_name)"
+  else
+    ENV_ENTRIES=$(jq -n --argjson acc "$ENV_ENTRIES" --arg n "$key" --arg v "$value" \
+      '$acc + [{name: $n, value: $v}]')
+  fi
+done < "$ENV_FILE"
+
+# The execution role is what pulls `secrets` at task start — without this it
+# fails with a ResourceInitializationError instead of anything obvious.
+EXEC_ROLE_NAME="${EXECUTION_ROLE_ARN##*/}"
+if [ "$(jq -r 'length' <<<"$SECRET_ENTRIES")" != "0" ]; then
+  # FATAL on failure, deliberately. If the execution role cannot read these
+  # secrets, every task fails to start with an opaque
+  # ResourceInitializationError — i.e. a silent warning here buys an outage in
+  # step 5. Aborting now leaves the RUNNING service untouched.
+  if ! aws iam put-role-policy --role-name "$EXEC_ROLE_NAME" \
+    --policy-name flowtick-read-secrets \
+    --policy-document "$(jq -n --argjson arns "$(jq '[.[].valueFrom]' <<<"$SECRET_ENTRIES")" \
+      '{Version:"2012-10-17",Statement:[{Effect:"Allow",Action:["secretsmanager:GetSecretValue"],Resource:$arns}]}')" \
+    >/dev/null; then
+    echo "FATAL: could not attach flowtick-read-secrets to $EXEC_ROLE_NAME."
+    echo "       Tasks would fail to start (ResourceInitializationError), so this deploy is aborting"
+    echo "       BEFORE touching the running service. Grant iam:PutRolePolicy or attach the policy manually."
+    exit 1
+  fi
+  echo "    execution role $EXEC_ROLE_NAME can read ${#SENSITIVE_KEYS} secret(s)"
+fi
+
+PRIMARY_CONTAINER=$(jq -n --arg image "$ECR_URI:$GIT_SHA" --argjson port "$CONTAINER_PORT" \
+  --argjson env "$ENV_ENTRIES" --argjson secrets "$SECRET_ENTRIES" \
+  '{image: $image, containerPort: $port, environment: $env, secrets: $secrets}')
 
 # Public subnets to run the task in (avoids a NAT Gateway — this app needs
 # outbound internet for Cognito + calendar-sync OAuth calls). "Public" = routes

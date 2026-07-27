@@ -27,6 +27,7 @@ import {
   withAdvisoryLock,
 } from '@flowtick/db';
 import { ApiError } from '../errors';
+import { requirePermission } from '../middleware/workspace';
 import type { AppDeps, AppEnv } from '../types';
 import { parseQuery } from './queryParse';
 import { assertUuid, loadProject } from './projects/context';
@@ -74,8 +75,11 @@ export function statsRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json({ stats });
   });
 
-  // POST /v1/stats/refresh — recompute this workspace's rollups on demand
-  app.post('/stats/refresh', async (c) => {
+  // POST /v1/stats/refresh — recompute this workspace's rollups on demand.
+  // Audit L-2: workspace-wide recompute is an administrative action, not
+  // something any member should be able to trigger. (The advisory lock already
+  // prevents pile-up; this is about who gets to ask.)
+  app.post('/stats/refresh', requirePermission('workspace.manageSettings'), async (c) => {
     const workspaceId = c.get('workspaceId');
     const result = await withAdvisoryLock(deps.sql, refreshLockName(workspaceId), () =>
       computeWorkspaceRollups(deps.db, workspaceId),

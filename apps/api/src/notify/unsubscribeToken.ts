@@ -27,6 +27,14 @@ const UNSUBSCRIBE_CATEGORIES: readonly UnsubscribeCategory[] = [
 /** Returned by signing when no secret is configured (route rejects it). */
 export const DISABLED_TOKEN = 'disabled';
 
+/**
+ * Token lifetime (audit finding M-6). Tokens used to be eternal: `{u, c}` with
+ * no expiry, so one leaked from a forwarded email or a mail-gateway log stayed
+ * valid forever and rotating UNSUBSCRIBE_SECRET was the only revocation. 30
+ * days comfortably outlives the useful life of an email while bounding that.
+ */
+export const UNSUBSCRIBE_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
 let secret: string | null = null;
 
 /** Configure the HMAC secret at boot (or from tests). Empty -> disabled. */
@@ -51,17 +59,23 @@ function hmac(payload: string, key: string): string {
  * Sign a token for (userId, category). Returns {@link DISABLED_TOKEN} when no
  * secret is configured — callers still embed it; the route rejects it (400).
  */
-export function signUnsubscribeToken(userId: string, category: UnsubscribeCategory): string {
+export function signUnsubscribeToken(
+  userId: string,
+  category: UnsubscribeCategory,
+  now: number = Date.now(),
+): string {
   if (!secret) return DISABLED_TOKEN;
-  const payload = Buffer.from(JSON.stringify({ u: userId, c: category }), 'utf8').toString(
-    'base64url',
-  );
+  const payload = Buffer.from(
+    JSON.stringify({ u: userId, c: category, e: now + UNSUBSCRIBE_TOKEN_TTL_MS }),
+    'utf8',
+  ).toString('base64url');
   return `${payload}.${hmac(payload, secret)}`;
 }
 
 /** Verify + decode a token. Returns null on any tampering/garbling/disabled. */
 export function verifyUnsubscribeToken(
   token: string,
+  now: number = Date.now(),
 ): { userId: string; category: UnsubscribeCategory } | null {
   if (!secret || !token || token === DISABLED_TOKEN) return null;
   const dot = token.indexOf('.');
@@ -86,6 +100,11 @@ export function verifyUnsubscribeToken(
     }
     const c = (parsed as { c: string }).c;
     if (!UNSUBSCRIBE_CATEGORIES.includes(c as UnsubscribeCategory)) return null;
+    // Expiry is INSIDE the signed payload, so it cannot be edited without
+    // invalidating the HMAC. A token minted before this field existed has no
+    // `e` and is rejected — those are exactly the eternal ones being retired.
+    const exp = (parsed as { e?: unknown }).e;
+    if (typeof exp !== 'number' || !Number.isFinite(exp) || exp <= now) return null;
     return { userId: (parsed as { u: string }).u, category: c as UnsubscribeCategory };
   } catch {
     return null;

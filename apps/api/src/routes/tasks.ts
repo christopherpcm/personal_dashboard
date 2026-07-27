@@ -9,7 +9,6 @@
 import { Hono } from 'hono';
 import {
   batchTaskInput,
-  can,
   createTaskInput,
   isValidTimeZone,
   occurrenceDateParam,
@@ -35,13 +34,6 @@ function repoFor(deps: Pick<AppDeps, 'db'>, c: Context<AppEnv>): TaskRepo {
     userId: c.get('user').id,
     role: c.get('role'),
   });
-}
-
-/** Personal-data gate (plan.md §5): row-level ownership is enforced in SQL. */
-function assertCanManage(c: Context<AppEnv>): void {
-  if (!can(c.get('role'), 'personal.manage', { isOwner: true })) {
-    throw new ApiError(403, 'forbidden', 'Requires permission: personal.manage');
-  }
 }
 
 function tzOf(c: Context<AppEnv>): string {
@@ -126,7 +118,6 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
 
   // POST /v1/tasks
   app.post('/tasks', async (c) => {
-    assertCanManage(c);
     const input = await parseBody(c, createTaskInput);
     const repo = repoFor(deps, c);
     const task = await repo.create(input);
@@ -136,7 +127,6 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
 
   // POST /v1/tasks/batch — bulk edit / postpone / move
   app.post('/tasks/batch', async (c) => {
-    assertCanManage(c);
     const input = await parseBody(c, batchTaskInput);
     const repo = repoFor(deps, c);
     const ids = await repo.batch(input, { tz: tzOf(c) });
@@ -154,7 +144,6 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
 
   // PATCH /v1/tasks/:id
   app.patch('/tasks/:id', async (c) => {
-    assertCanManage(c);
     const patch = await parseBody(c, updateTaskInput);
     const repo = repoFor(deps, c);
     const task = await repo.update(c.req.param('id'), patch);
@@ -164,7 +153,6 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
 
   // DELETE /v1/tasks/:id — soft delete -> Trash
   app.delete('/tasks/:id', async (c) => {
-    assertCanManage(c);
     const repo = repoFor(deps, c);
     const task = await repo.softDelete(c.req.param('id'));
     await publishTask(c, 'deleted', task.id);
@@ -173,7 +161,6 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
 
   // POST /v1/tasks/:id/restore — back out of the Trash
   app.post('/tasks/:id/restore', async (c) => {
-    assertCanManage(c);
     const repo = repoFor(deps, c);
     const task = await repo.restore(c.req.param('id'));
     await publishTask(c, 'updated', task.id);
@@ -183,7 +170,6 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
   // Status transitions ------------------------------------------------------
 
   app.post('/tasks/:id/complete', async (c) => {
-    assertCanManage(c);
     const repo = repoFor(deps, c);
     const task = await repo.complete(c.req.param('id'));
     await publishTask(c, 'updated', task.id);
@@ -191,7 +177,6 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.post('/tasks/:id/wontdo', async (c) => {
-    assertCanManage(c);
     const repo = repoFor(deps, c);
     const task = await repo.wontdo(c.req.param('id'));
     await publishTask(c, 'updated', task.id);
@@ -199,7 +184,6 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.post('/tasks/:id/restart', async (c) => {
-    assertCanManage(c);
     const repo = repoFor(deps, c);
     const task = await repo.restart(c.req.param('id'));
     await publishTask(c, 'updated', task.id);
@@ -211,7 +195,6 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
   const occurrenceRoute =
     (mode: 'completed' | 'skipped') =>
     async (c: Context<AppEnv, '/tasks/:id/occurrences/:date/complete'>) => {
-      assertCanManage(c);
       const date = occurrenceDateParam.safeParse(c.req.param('date'));
       if (!date.success) {
         throw new ApiError(400, 'invalid_request', 'Occurrence date must be YYYY-MM-DD');
@@ -228,7 +211,6 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
   // Reorder (midpoint insertion, plan.md §4) --------------------------------
 
   app.post('/tasks/:id/reorder', async (c) => {
-    assertCanManage(c);
     const input = await parseBody(c, reorderInput);
     const repo = repoFor(deps, c);
     const task = await repo.reorder(c.req.param('id'), input);

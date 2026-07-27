@@ -7,6 +7,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { INBOX_LIST_NAME, type Role } from '@flowtick/shared';
 import type { Db } from './client';
 import { invites, lists, memberships, users, workspaces } from './schema';
+import { DomainError } from './tasks/errors';
 
 export interface IdentityClaims {
   sub: string;
@@ -39,6 +40,21 @@ function isEmailUniqueViolation(err: unknown): boolean {
   return false;
 }
 
+/**
+ * Thrown when a token's email claim is already bound to a DIFFERENT identity
+ * (a different Cognito `sub`). Never swallow this: it means either a
+ * misconfigured user pool (email not enforced unique / a second IdP minting a
+ * fresh sub for a known address) or an account-takeover attempt.
+ */
+export function identityConflict(): DomainError {
+  return new DomainError(
+    409,
+    'conflict',
+    'This email address is already linked to a different sign-in identity. ' +
+      'Contact your workspace administrator.',
+  );
+}
+
 /** Upsert the users row from verified token claims (login side effect #1). */
 export async function upsertUserFromClaims(db: Db, claims: IdentityClaims) {
   const email = claims.email.toLowerCase();
@@ -60,9 +76,19 @@ export async function upsertUserFromClaims(db: Db, claims: IdentityClaims) {
     return row;
   } catch (err) {
     if (isEmailUniqueViolation(err)) {
-      // Lost the race — the winner's row is what we wanted to write anyway.
       const existing = await findUserByEmail(db, email);
-      if (existing) return existing;
+      // SECURITY: only the concurrent-first-login race for the SAME identity may
+      // fall back to the existing row. A row owned by a different `sub` means a
+      // different person owns this address — returning it would hand the caller
+      // that account (authentication bypass). Fail closed instead.
+      if (existing && existing.id === claims.sub) return existing;
+      if (existing) {
+        console.error(
+          `[auth] identity conflict: token sub "${claims.sub}" presented email ` +
+            `already bound to user "${existing.id}" — refusing to merge`,
+        );
+        throw identityConflict();
+      }
     }
     throw err;
   }

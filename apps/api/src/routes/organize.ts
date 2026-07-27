@@ -4,7 +4,6 @@
  */
 import { Hono } from 'hono';
 import {
-  can,
   createFilterInput,
   createFolderInput,
   createTagInput,
@@ -13,7 +12,7 @@ import {
   updateTagInput,
 } from '@flowtick/shared';
 import { organizeRepo, publishEvent, type OrganizeRepo } from '@flowtick/db';
-import { ApiError, parseBody } from '../errors';
+import { parseBody } from '../errors';
 import type { AppDeps, AppEnv } from '../types';
 import type { Context } from 'hono';
 
@@ -23,12 +22,6 @@ function repoFor(deps: Pick<AppDeps, 'db'>, c: Context<AppEnv>): OrganizeRepo {
     userId: c.get('user').id,
     role: c.get('role'),
   });
-}
-
-function assertCanManage(c: Context<AppEnv>): void {
-  if (!can(c.get('role'), 'personal.manage', { isOwner: true })) {
-    throw new ApiError(403, 'forbidden', 'Requires permission: personal.manage');
-  }
 }
 
 export function organizeRoutes(deps: AppDeps): Hono<AppEnv> {
@@ -53,7 +46,6 @@ export function organizeRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.post('/folders', async (c) => {
-    assertCanManage(c);
     const input = await parseBody(c, createFolderInput);
     const folder = await repoFor(deps, c).folders.create(input.name);
     await publish(c, 'folder', 'created', folder.id);
@@ -61,7 +53,6 @@ export function organizeRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.patch('/folders/:id', async (c) => {
-    assertCanManage(c);
     const patch = await parseBody(c, updateFolderInput);
     const folder = await repoFor(deps, c).folders.update(c.req.param('id'), patch);
     await publish(c, 'folder', 'updated', folder.id);
@@ -69,7 +60,6 @@ export function organizeRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.delete('/folders/:id', async (c) => {
-    assertCanManage(c);
     await repoFor(deps, c).folders.remove(c.req.param('id'));
     await publish(c, 'folder', 'deleted', c.req.param('id'));
     return c.body(null, 204);
@@ -82,7 +72,6 @@ export function organizeRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.post('/tags', async (c) => {
-    assertCanManage(c);
     const input = await parseBody(c, createTagInput);
     const { tag, existed } = await repoFor(deps, c).tags.create(input);
     if (!existed) await publish(c, 'tag', 'created', tag.id);
@@ -90,7 +79,6 @@ export function organizeRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.patch('/tags/:id', async (c) => {
-    assertCanManage(c);
     const patch = await parseBody(c, updateTagInput);
     const tag = await repoFor(deps, c).tags.update(c.req.param('id'), patch);
     await publish(c, 'tag', 'updated', tag.id);
@@ -98,7 +86,6 @@ export function organizeRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.delete('/tags/:id', async (c) => {
-    assertCanManage(c);
     await repoFor(deps, c).tags.remove(c.req.param('id'));
     await publish(c, 'tag', 'deleted', c.req.param('id'));
     return c.body(null, 204);
@@ -111,7 +98,6 @@ export function organizeRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.post('/filters', async (c) => {
-    assertCanManage(c);
     const input = await parseBody(c, createFilterInput);
     const filter = await repoFor(deps, c).filters.create(input);
     await publish(c, 'filter', 'created', filter.id);
@@ -119,7 +105,6 @@ export function organizeRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.patch('/filters/:id', async (c) => {
-    assertCanManage(c);
     const patch = await parseBody(c, updateFilterInput);
     const filter = await repoFor(deps, c).filters.update(c.req.param('id'), patch);
     await publish(c, 'filter', 'updated', filter.id);
@@ -127,7 +112,6 @@ export function organizeRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.delete('/filters/:id', async (c) => {
-    assertCanManage(c);
     await repoFor(deps, c).filters.remove(c.req.param('id'));
     await publish(c, 'filter', 'deleted', c.req.param('id'));
     return c.body(null, 204);

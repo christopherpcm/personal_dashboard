@@ -17,7 +17,7 @@ import {
 } from '@flowtick/shared';
 import { exportImportRepo } from '@flowtick/db';
 import { ApiError, parseBody } from '../../errors';
-import { parseCsv, toCsv } from '../../notify/csv';
+import { parseCsv, stripFormulaGuard, toCsv } from '../../notify/csv';
 import type { AppDeps, AppEnv } from '../../types';
 
 const CSV_HEADERS = ['title', 'list', 'status', 'priority', 'dueAt', 'tags', 'description'];
@@ -31,7 +31,9 @@ function csvRowsToImportData(rows: string[][]): ImportData {
   }
   const cell = (row: string[], name: string): string => {
     const i = idx.get(name);
-    return i === undefined ? '' : (row[i] ?? '').trim();
+    // stripFormulaGuard undoes the export-side apostrophe so a title like
+    // "=total" round-trips unchanged (audit M-2).
+    return i === undefined ? '' : stripFormulaGuard((row[i] ?? '').trim());
   };
   const tasks: ImportTask[] = [];
   for (const row of body) {

@@ -10,6 +10,7 @@
 import { and, asc, count, desc, eq, exists, gte, inArray, isNotNull, isNull, lte, max, or, sql, type SQL } from 'drizzle-orm';
 import {
   advanceDueDate,
+  can,
   endOfDayUtc,
   expandOccurrences,
   filterRulesSchema,
@@ -127,11 +128,83 @@ export function taskRepo(db: Db, scope: TaskScope) {
     return firstOrNull(and(eq(tasks.id, id), visible()) as SQL);
   }
 
-  /** Visible + not deleted, or 404. */
+  /** Visible + not deleted, or 404. READ-ONLY — writes must use mustGetWritable. */
   async function mustGetActive(id: string): Promise<TaskRow> {
     const row = await firstOrNull(and(eq(tasks.id, id), active()) as SQL);
     if (!row) throw notFound('Task');
     return row;
+  }
+
+  /**
+   * SECURITY — visibility is NOT permission.
+   *
+   * A project task is VISIBLE to every member of that project, but per
+   * permissions.ts only its assignee, its creator, the project lead, or a
+   * global_admin may MUTATE it (`task.editInProject`). The
+   * /v1/projects/:id/tasks/:taskId routes check that explicitly — but the
+   * personal /v1/tasks/* surface reaches exactly the same rows, so the guard
+   * has to live HERE, below both, where no write path can skip it.
+   *
+   * Personal-list tasks need no extra check: `active()` already narrows them to
+   * the list owner via inOwnListCond, so reaching one proves ownership.
+   */
+  /** projectId -> leadUserId, memoized so a 200-row batch does one query per project. */
+  const leadCache = new Map<string, string | null>();
+  async function projectLead(projectId: string): Promise<string | null> {
+    const hit = leadCache.get(projectId);
+    if (hit !== undefined) return hit;
+    const rows = await db
+      .select({ leadUserId: projects.leadUserId })
+      .from(projects)
+      .where(and(eq(projects.id, projectId), eq(projects.workspaceId, scope.workspaceId)))
+      .limit(1);
+    const lead = rows[0]?.leadUserId ?? null;
+    leadCache.set(projectId, lead);
+    return lead;
+  }
+
+  async function canWrite(row: TaskRow): Promise<boolean> {
+    if (!row.projectId) return true;
+    return can(scope.role, 'task.editInProject', {
+      // membership is implied: active() already proved the row is visible
+      isProjectMember: true,
+      isProjectLead: (await projectLead(row.projectId)) === scope.userId,
+      isAssignee: row.assigneeId === scope.userId,
+      isCreator: row.createdBy === scope.userId,
+    });
+  }
+
+  async function assertWritable(row: TaskRow): Promise<void> {
+    if (!(await canWrite(row))) {
+      throw new DomainError(403, 'forbidden', 'Requires permission: task.editInProject');
+    }
+  }
+
+  /** Visible + not deleted + the caller may mutate it. 404 then 403. */
+  async function mustGetWritable(id: string): Promise<TaskRow> {
+    const row = await mustGetActive(id);
+    await assertWritable(row);
+    return row;
+  }
+
+  /**
+   * SECURITY — a project task may not be re-homed into a personal list.
+   *
+   * Doing so sets `project_id = NULL`, which makes the row owner-only: it
+   * disappears from the project for the lead, every teammate, and global
+   * admins, and becomes the mover's private property. That is task theft, not
+   * a move, so it is refused outright regardless of role. Moving work out of a
+   * project is a project-level operation (delete it, or unassign it there).
+   */
+  function assertPersonalHomeChangeAllowed(row: TaskRow): void {
+    if (row.projectId) {
+      throw new DomainError(
+        403,
+        'forbidden',
+        'A project task cannot be moved into a personal list. ' +
+          'Remove it from the project first.',
+      );
+    }
   }
 
   async function ownedList(listId: string) {
@@ -652,7 +725,7 @@ export function taskRepo(db: Db, scope: TaskScope) {
   }
 
   async function update(id: string, patch: UpdateTaskInput): Promise<TaskRow> {
-    const row = await mustGetActive(id);
+    const row = await mustGetWritable(id);
     const now = new Date();
     const set: Partial<TaskRow> = {};
 
@@ -671,6 +744,7 @@ export function taskRepo(db: Db, scope: TaskScope) {
     if (patch.sortOrder !== undefined) set.sortOrder = patch.sortOrder;
 
     if (patch.listId !== undefined) {
+      assertPersonalHomeChangeAllowed(row);
       const list = await ownedList(patch.listId);
       if (!list) throw notFound('List');
       set.listId = list.id;
@@ -717,7 +791,7 @@ export function taskRepo(db: Db, scope: TaskScope) {
   }
 
   async function complete(id: string): Promise<TaskRow> {
-    const row = await mustGetActive(id);
+    const row = await mustGetWritable(id);
     const now = new Date();
     // Completing a recurring task's checkbox = completing the current occurrence.
     if (row.recurrenceRrule && row.dueAt) {
@@ -730,7 +804,7 @@ export function taskRepo(db: Db, scope: TaskScope) {
   }
 
   async function wontdo(id: string): Promise<TaskRow> {
-    const row = await mustGetActive(id);
+    const row = await mustGetWritable(id);
     if (row.status === 'wontdo') return row;
     const updated = await updateRow(id, { status: 'wontdo', completedAt: new Date() });
     await logStatusTransition(id, row.status, 'wontdo');
@@ -738,7 +812,7 @@ export function taskRepo(db: Db, scope: TaskScope) {
   }
 
   async function restart(id: string): Promise<TaskRow> {
-    const row = await mustGetActive(id);
+    const row = await mustGetWritable(id);
     if (row.status === 'open') return row;
     const updated = await updateRow(id, { status: 'open', completedAt: null });
     await logStatusTransition(id, row.status, 'open');
@@ -746,7 +820,7 @@ export function taskRepo(db: Db, scope: TaskScope) {
   }
 
   async function softDelete(id: string): Promise<TaskRow> {
-    const row = await mustGetActive(id);
+    const row = await mustGetWritable(id);
     const deletedAt = new Date();
     const updated = await updateRow(id, { deletedAt });
     // Cascade: soft-delete this task's children so they leave every active view
@@ -776,6 +850,7 @@ export function taskRepo(db: Db, scope: TaskScope) {
   async function restore(id: string): Promise<TaskRow> {
     const row = await byId(id);
     if (!row || !row.deletedAt) throw notFound('Task');
+    await assertWritable(row);
     const updated = await updateRow(id, { deletedAt: null });
     await logTaskActivity(db, {
       workspaceId: scope.workspaceId,
@@ -795,7 +870,7 @@ export function taskRepo(db: Db, scope: TaskScope) {
     dateKey: string,
     mode: 'completed' | 'skipped',
   ): Promise<TaskRow> {
-    const row = await mustGetActive(id);
+    const row = await mustGetWritable(id);
     if (!row.recurrenceRrule || !row.dueAt) {
       throw new DomainError(409, 'conflict', 'Task is not recurring');
     }
@@ -852,11 +927,32 @@ export function taskRepo(db: Db, scope: TaskScope) {
   // -------------------------------------------------------------------------
 
   async function batch(input: BatchTaskInput, opts: ViewOptions): Promise<string[]> {
-    const rows = await db
+    const visibleRows = await db
       .select()
       .from(tasks)
       .where(and(inArray(tasks.id, input.ids), active()));
+    if (visibleRows.length === 0) return [];
+
+    // SECURITY: `move` re-homes into a personal list (project_id -> NULL), which
+    // is never allowed for a project task. Check that against the VISIBLE rows,
+    // before the writability filter below — otherwise an attempt to move rows
+    // the caller also can't edit would be silently filtered to a no-op 200,
+    // hiding the refusal. Any project task in the selection fails the whole call.
+    if (input.op === 'move') {
+      const projectTask = visibleRows.find((r) => r.projectId);
+      if (projectTask) assertPersonalHomeChangeAllowed(projectTask);
+    }
+
+    // SECURITY: a bulk op must not become a way around task.editInProject.
+    // Rows the caller may not mutate are dropped, and the returned id list
+    // reflects only what actually changed — so a caller can never mistake a
+    // silently-skipped row for a successful edit.
+    const rows: TaskRow[] = [];
+    for (const row of visibleRows) {
+      if (await canWrite(row)) rows.push(row);
+    }
     if (rows.length === 0) return [];
+
     const now = new Date();
 
     switch (input.op) {
@@ -930,7 +1026,7 @@ export function taskRepo(db: Db, scope: TaskScope) {
   }
 
   async function reorder(id: string, ref: ReorderInput): Promise<TaskRow> {
-    const moved = await mustGetActive(id);
+    const moved = await mustGetWritable(id);
     const load = async (refId: string): Promise<TaskRow> => {
       const row = await firstOrNull(and(eq(tasks.id, refId), active()) as SQL);
       if (!row) throw notFound('Task');

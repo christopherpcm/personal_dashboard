@@ -203,7 +203,24 @@ export interface SearchResults {
 // ---------------------------------------------------------------------------
 
 export const createCalendarSubscriptionInput = z.object({
-  icalUrl: z.url(),
+  // SECURITY (audit H-3): z.url() only checks parseability — it accepts file:,
+  // gopher:, and anything else `new URL()` swallows. The server FETCHES this
+  // value, so the scheme is pinned here and the destination address is
+  // validated at connect time by apps/api/src/notify/safeFetch.ts.
+  icalUrl: z
+    .url()
+    .max(2048)
+    .refine(
+      (raw) => {
+        try {
+          const p = new URL(raw).protocol;
+          return p === 'http:' || p === 'https:';
+        } catch {
+          return false;
+        }
+      },
+      { message: 'icalUrl must be an http(s) URL' },
+    ),
 });
 export type CreateCalendarSubscriptionInput = z.infer<typeof createCalendarSubscriptionInput>;
 

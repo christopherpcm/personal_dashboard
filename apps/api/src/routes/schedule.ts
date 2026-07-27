@@ -13,7 +13,6 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import {
-  can,
   isValidTimeZone,
   normalizeAutoSchedulePrefs,
   normalizeEmailPrefs,
@@ -27,12 +26,6 @@ import {
 import { mergeUserPrefs, publishEvent, scheduleRepo } from '@flowtick/db';
 import { ApiError, parseBody } from '../errors';
 import type { AppDeps, AppEnv } from '../types';
-
-function assertCanManage(c: Context<AppEnv>): void {
-  if (!can(c.get('role'), 'personal.manage', { isOwner: true })) {
-    throw new ApiError(403, 'forbidden', 'Requires permission: personal.manage');
-  }
-}
 
 function tzOf(c: Context<AppEnv>): string {
   const tz = c.req.query('tz') ?? 'UTC';
@@ -74,7 +67,6 @@ export function scheduleRoutes(deps: AppDeps): Hono<AppEnv> {
 
   // POST /v1/schedule/auto — preview or apply.
   app.post('/schedule/auto', async (c) => {
-    assertCanManage(c);
     const prefs = normalizeAutoSchedulePrefs(c.get('user').prefs);
     if (!prefs.enabled) {
       throw new ApiError(403, 'forbidden', 'Auto-scheduling is disabled in settings');
@@ -138,7 +130,6 @@ export function scheduleRoutes(deps: AppDeps): Hono<AppEnv> {
 
   // POST /v1/schedule/clear — the escape hatch (works regardless of the flag).
   app.post('/schedule/clear', async (c) => {
-    assertCanManage(c);
     const ids = await repoFor(deps, c).clear();
     for (const id of ids) {
       await publishEvent(deps.sql, c.get('workspaceId'), {

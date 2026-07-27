@@ -24,6 +24,50 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+  # Dependency advisories (audit finding: nothing checked these, which is how 3
+  # high + 5 moderate advisories accumulated unnoticed). Split in two:
+  #   - PRODUCTION deps gate the build — those ship to users.
+  #   - The full tree (dev/build tooling) is reported but non-blocking, so a
+  #     lint-only DoS advisory can't wedge the pipeline.
+  # Runs in parallel with `checks` — it's independent and shouldn't delay it.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Audit production dependencies (blocking)
+        run: pnpm audit --prod --audit-level=high
+      - name: Audit full dependency tree (advisory)
+        run: pnpm audit --audit-level=moderate || true
+
+  # CycloneDX SBOM per build, retained as an artifact so "was this vulnerable
+  # version ever deployed?" is answerable in seconds rather than archaeology.
+  sbom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Generate CycloneDX SBOM
+        run: pnpm dlx @cyclonedx/cyclonedx-npm@latest --output-file sbom.json --omit dev || pnpm ls -r --prod --depth=Infinity --json > sbom-fallback.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ github.sha }}
+          path: |
+            sbom.json
+            sbom-fallback.json
+          if-no-files-found: warn
+          retention-days: 90
+
   # Deploy via OIDC (no stored AWS keys) — enable by setting the role ARN below
   # and flipping `if: false` to `if: github.ref == 'refs/heads/main'`.
   deploy:

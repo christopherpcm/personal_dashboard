@@ -1,6 +1,6 @@
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_DEV_JWT_SECRET } from '@flowtick/shared';
 
 export interface CognitoConfig {
   userPoolId: string;
@@ -67,6 +67,22 @@ export interface ApiEnv {
   ses?: SesEnv;
   /** HMAC secret for unsubscribe/manage-notification links (email footers). */
   unsubscribeSecret?: string;
+  /**
+   * base64 32-byte AES-256-GCM key encrypting calendar OAuth tokens at rest
+   * (audit M-5). Unset => tokens stored as-is (a warning is logged). Generate
+   * with `openssl rand -base64 32`. Losing a key in use makes existing tokens
+   * unreadable — users would have to reconnect their calendars.
+   */
+  tokenEncryptionKey?: string;
+}
+
+/**
+ * Ephemeral HS256 secret for the dev verifier when DEV_JWT_SECRET is unset
+ * (audit L-3). Set DEV_JWT_SECRET explicitly if you need tokens to survive a
+ * restart or to be shared across processes.
+ */
+function randomDevSecret(): string {
+  return randomBytes(32).toString('hex');
 }
 
 /** Both id+secret must be present for a provider to be considered configured. */
@@ -133,11 +149,18 @@ export function loadEnv(env: NodeJS.ProcessEnv = process.env): ApiEnv {
     isProd,
     appUrl,
     cognito,
-    devJwtSecret: env.DEV_JWT_SECRET ?? DEFAULT_DEV_JWT_SECRET,
+    // Audit L-3: fall back to a RANDOM per-process secret rather than the
+    // compiled-in constant. Production already hard-fails without Cognito and
+    // never registers /v1/dev/login, so this is defence in depth — but a dev
+    // instance reachable on a LAN was previously forgeable by anyone who had
+    // read the repo. Ephemeral means dev tokens don't survive a restart, which
+    // is the right trade for a dev-only credential.
+    devJwtSecret: env.DEV_JWT_SECRET ?? randomDevSecret(),
     webDistDir: env.WEB_DIST_DIR ? path.resolve(env.WEB_DIST_DIR) : defaultWebDist,
     autoProvisionWorkspaceId: env.AUTO_PROVISION_WORKSPACE_ID ?? null,
     ...(ses ? { ses } : {}),
     ...(env.UNSUBSCRIBE_SECRET ? { unsubscribeSecret: env.UNSUBSCRIBE_SECRET } : {}),
+    ...(env.TOKEN_ENCRYPTION_KEY ? { tokenEncryptionKey: env.TOKEN_ENCRYPTION_KEY } : {}),
     calendarSync: {
       google: calendarCreds(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
       microsoft: calendarCreds(env.MS_CLIENT_ID, env.MS_CLIENT_SECRET),

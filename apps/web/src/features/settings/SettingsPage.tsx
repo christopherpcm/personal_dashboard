@@ -178,8 +178,8 @@ function AppLockSettings() {
   return (
     <>
       <Row
-        label={configured ? 'Change PIN' : 'Set a PIN'}
-        hint="A convenience lock for this browser — not encryption; your account stays protected by sign-in."
+        label={configured ? 'Change screen-lock PIN' : 'Set a screen-lock PIN'}
+        hint="Convenience only — this hides the screen on this browser, it is not a security boundary and anyone with access to this device can bypass it. Your data stays protected by sign-in."
       >
         <div className="flex items-center gap-2">
           {configured && (

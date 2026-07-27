@@ -14,8 +14,23 @@ import { and, asc, eq, gte, isNull, lte, ne, or } from 'drizzle-orm';
 import type { CachedBusy, CalendarProvider } from '@flowtick/shared';
 import type { Db } from '../client';
 import { calendarAccounts, tasks } from '../schema';
+import { decryptToken, encryptToken } from './tokenCrypto';
 
 export type CalendarAccountRow = typeof calendarAccounts.$inferSelect;
+
+/**
+ * Decrypt the token columns on the way OUT of the database (audit M-5).
+ * Every read path funnels through here, so callers keep seeing plaintext and
+ * no sync/refresh code had to change. Legacy plaintext rows pass through
+ * untouched — see tokenCrypto.ts.
+ */
+function decryptRow(row: CalendarAccountRow): CalendarAccountRow {
+  return {
+    ...row,
+    accessToken: decryptToken(row.accessToken),
+    refreshToken: decryptToken(row.refreshToken),
+  };
+}
 
 export type CalendarAccountsRepo = ReturnType<typeof calendarAccountsRepo>;
 
@@ -36,11 +51,12 @@ export function calendarAccountsRepo(db: Db, workspaceId: string, userId: string
 
   return {
     async all(): Promise<CalendarAccountRow[]> {
-      return db
+      const rows = await db
         .select()
         .from(calendarAccounts)
         .where(own())
         .orderBy(asc(calendarAccounts.createdAt));
+      return rows.map(decryptRow);
     },
 
     async byId(id: string): Promise<CalendarAccountRow | null> {
@@ -49,17 +65,25 @@ export function calendarAccountsRepo(db: Db, workspaceId: string, userId: string
         .from(calendarAccounts)
         .where(and(eq(calendarAccounts.id, id), own()))
         .limit(1);
-      return rows[0] ?? null;
+      return rows[0] ? decryptRow(rows[0]) : null;
     },
 
     async create(values: NewCalendarAccount): Promise<CalendarAccountRow> {
       const rows = await db
         .insert(calendarAccounts)
-        .values({ ...values, workspaceId, userId })
+        .values({
+          ...values,
+          // sealed on the way IN — plaintext never reaches a row, a backup, or
+          // a replication stream
+          accessToken: encryptToken(values.accessToken),
+          refreshToken: encryptToken(values.refreshToken),
+          workspaceId,
+          userId,
+        })
         .returning();
       const row = rows[0];
       if (!row) throw new Error('calendar account insert returned no row');
-      return row;
+      return decryptRow(row);
     },
 
     async delete(id: string): Promise<boolean> {
@@ -92,7 +116,8 @@ export interface PushableTask {
 export function calendarAccountsJobRepo(db: Db) {
   return {
     async allAccounts(): Promise<CalendarAccountRow[]> {
-      return db.select().from(calendarAccounts);
+      const rows = await db.select().from(calendarAccounts);
+      return rows.map(decryptRow);
     },
 
     async byId(id: string): Promise<CalendarAccountRow | null> {
@@ -101,7 +126,7 @@ export function calendarAccountsJobRepo(db: Db) {
         .from(calendarAccounts)
         .where(eq(calendarAccounts.id, id))
         .limit(1);
-      return rows[0] ?? null;
+      return rows[0] ? decryptRow(rows[0]) : null;
     },
 
     /** Persist refreshed OAuth tokens (transparent refresh path). */
@@ -112,8 +137,10 @@ export function calendarAccountsJobRepo(db: Db) {
       await db
         .update(calendarAccounts)
         .set({
-          accessToken: values.accessToken,
-          ...(values.refreshToken !== undefined ? { refreshToken: values.refreshToken } : {}),
+          accessToken: encryptToken(values.accessToken),
+          ...(values.refreshToken !== undefined
+            ? { refreshToken: encryptToken(values.refreshToken) }
+            : {}),
           tokenExpiresAt: values.tokenExpiresAt,
         })
         .where(eq(calendarAccounts.id, id));

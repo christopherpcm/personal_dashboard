@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { secureHeaders } from 'hono/secure-headers';
 import { envelope, onError } from './errors';
 import { authMiddleware } from './middleware/auth';
 import { workspaceGate } from './middleware/workspace';
@@ -17,8 +18,69 @@ import { scheduleRoutes } from './routes/schedule';
 import { statsRoutes } from './routes/stats';
 import { taskDomainRoutes } from './routes/taskDomain';
 import { workspaceAdminRoutes } from './routes/workspaceAdmin';
-import { mountStaticFrontend } from './static';
+import { inlineScriptHashes, mountStaticFrontend } from './static';
 import type { AppDeps } from './types';
+
+/**
+ * Security response headers (audit finding M-3). The app previously sent NONE:
+ * no CSP, no frame-ancestors, no nosniff, no HSTS — while holding the Cognito
+ * ID token in localStorage, where any script in the origin can read it. Headers
+ * are the control that bounds the blast radius of a future XSS or a
+ * compromised frontend dependency, so they are applied to EVERY response,
+ * ahead of the API routes and the static mount alike.
+ *
+ * connect-src MUST include the Cognito endpoints or sign-in breaks: the SPA's
+ * oidc-client-ts fetches the discovery document and POSTs the PKCE code to the
+ * token endpoint, and both are cross-origin XHR. Those origins are DERIVED from
+ * the Cognito config the API already holds — deriving beats documenting,
+ * because a CSP that has to be kept in sync by hand is a CSP that will
+ * eventually lock users out. CSP_CONNECT_SRC remains for anything extra
+ * (a custom hosted-UI domain, an analytics endpoint).
+ */
+export function cognitoConnectSrc(cognito: { region?: string | undefined } | null): string[] {
+  if (!cognito) return [];
+  const region = cognito.region;
+  if (!region) return [];
+  return [
+    // JWKS + OIDC discovery + token endpoint for a user-pool authority
+    `https://cognito-idp.${region}.amazonaws.com`,
+    // Hosted-UI / custom-domain authority (…auth.<region>.amazoncognito.com)
+    `https://*.auth.${region}.amazoncognito.com`,
+  ];
+}
+
+function securityHeaders(opts: { scriptHashes: string[]; extraConnectSrc: string[] }) {
+  return secureHeaders({
+    contentSecurityPolicy: {
+      defaultSrc: ["'self'"],
+      // No 'unsafe-inline'/'unsafe-eval': the one inline script (pre-paint
+      // theme) is allowed by its exact hash, computed from the built file.
+      scriptSrc: ["'self'", ...opts.scriptHashes],
+      // Inline STYLE is a different risk class from inline script, and the
+      // charting/calendar libraries set style attributes at runtime.
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", 'data:', 'blob:', 'https:'], // remote avatarUrl
+      fontSrc: ["'self'", 'data:'],
+      connectSrc: ["'self'", ...opts.extraConnectSrc],
+      workerSrc: ["'self'"], // /sw.js — web push
+      manifestSrc: ["'self'"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
+      frameAncestors: ["'none'"], // clickjacking
+      frameSrc: ["'none'"],
+      upgradeInsecureRequests: [],
+    },
+    strictTransportSecurity: 'max-age=31536000; includeSubDomains',
+    xContentTypeOptions: 'nosniff',
+    xFrameOptions: 'DENY',
+    referrerPolicy: 'strict-origin-when-cross-origin',
+    crossOriginOpenerPolicy: 'same-origin',
+    crossOriginResourcePolicy: 'same-origin',
+    // Not set: crossOriginEmbedderPolicy (would break remote avatar images).
+    removePoweredBy: true,
+  });
+}
 
 /**
  * Assemble the hono app. Route classes (plan.md §5/§11):
@@ -34,6 +96,19 @@ export function createApp(deps: AppDeps): Hono<import('./types').AppEnv> {
 
   app.onError(onError);
   app.notFound((c) => c.json(envelope('not_found', 'Route not found'), 404));
+
+  // 0. security headers — first, so they land on every response including
+  // errors, the SPA shell, and the static assets.
+  app.use(
+    '*',
+    securityHeaders({
+      scriptHashes: inlineScriptHashes(deps.webDistDir),
+      extraConnectSrc: [
+        ...cognitoConnectSrc(deps.cognito ?? null),
+        ...(process.env.CSP_CONNECT_SRC ?? '').split(/\s+/).filter(Boolean),
+      ],
+    }),
+  );
 
   // 1. health (DB ping)
   app.get('/healthz', async (c) => {

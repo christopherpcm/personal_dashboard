@@ -217,8 +217,17 @@ describe.skipIf(!dbUrl)('/v1/stats + /v1/projects/:id/kpis', () => {
   // On-demand rollup refresh
   // -------------------------------------------------------------------------
 
+  it('POST /v1/stats/refresh is admin-only (audit L-2)', async () => {
+    // A workspace-wide recompute is an administrative action; a plain member
+    // asking for one is a 403, not a 200.
+    const asMember = await api(base, fx.member.token, 'POST', '/v1/stats/refresh', {
+      workspaceId: fx.ws,
+    });
+    expectEnvelope(asMember, 403, 'forbidden');
+  });
+
   it('POST /v1/stats/refresh recomputes rollups and dashboards see the cache', async () => {
-    const refresh = await api(base, fx.member.token, 'POST', '/v1/stats/refresh', {
+    const refresh = await api(base, fx.admin.token, 'POST', '/v1/stats/refresh', {
       workspaceId: fx.ws,
     });
     expect(refresh.status).toBe(200);

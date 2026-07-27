@@ -17,6 +17,7 @@ import {
 import { calendarSubsRepo, type CalendarSubscriptionRow } from '@flowtick/db';
 import { ApiError, parseBody } from '../../errors';
 import { fetchCalendarSubscription } from '../../jobs/notifyJobs';
+import { assertFetchableUrl, BlockedUrlError } from '../../notify/safeFetch';
 import { assertUuid } from '../projects/context';
 import type { AppDeps, AppEnv } from '../../types';
 
@@ -46,6 +47,18 @@ export function calendarSubRoutes(deps: AppDeps): Hono<AppEnv> {
   // POST /v1/calendar-subscriptions
   app.post('/calendar-subscriptions', async (c) => {
     const input = await parseBody(c, createCalendarSubscriptionInput);
+    // SECURITY (audit H-3): reject an unfetchable/internal destination BEFORE
+    // inserting the row, so a blocked URL is a clear 400 rather than a stored
+    // subscription the hourly cron would keep re-dialling. Address-level
+    // checks still happen at connect time inside safeFetch.
+    try {
+      assertFetchableUrl(input.icalUrl);
+    } catch (err) {
+      if (err instanceof BlockedUrlError) {
+        throw new ApiError(400, 'invalid_request', err.message);
+      }
+      throw err;
+    }
     const r = repo(c);
     const created = await r.create(input.icalUrl);
     // Immediate first fetch — failures land in last_error, never thrown.

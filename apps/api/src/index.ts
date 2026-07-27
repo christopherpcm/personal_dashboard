@@ -3,6 +3,7 @@
  * start the hono server (API + SSE + healthz + static frontend).
  */
 import {
+  configureTokenEncryption,
   createSecretPasswordProvider,
   migrateWithLock,
   type SecretPasswordProvider,
@@ -17,6 +18,11 @@ import { startApiServer } from './server';
 
 async function main(): Promise<void> {
   const env = loadEnv();
+
+  // At-rest encryption for calendar OAuth tokens (audit M-5). Throws on a
+  // malformed key rather than silently storing plaintext. Unset => tokens are
+  // stored as-is and a warning is logged on first write.
+  configureTokenEncryption(env.tokenEncryptionKey);
 
   // DB password source: Secrets Manager (rotation-resilient) when DB_SECRET_ARN
   // is set, else the static password baked into DATABASE_URL (current default).
