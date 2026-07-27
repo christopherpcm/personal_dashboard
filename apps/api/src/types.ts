@@ -1,6 +1,7 @@
 import type { Role } from '@flowtick/shared';
 import type { Db, ScopedDb, Sql, UserRow } from '@flowtick/db';
 import type { TokenVerifier } from './auth/verifier';
+import type { CognitoConfig } from './env';
 import type { SseHub } from './sse/hub';
 import type { TicketStore } from './sse/tickets';
 
@@ -33,5 +34,10 @@ export interface AppDeps {
   webDistDir: string;
   /** Workspace new Entra-authenticated users auto-join when they have no membership yet. */
   autoProvisionWorkspaceId: string | null;
+  /**
+   * Cognito config, when configured. Used to DERIVE the CSP connect-src
+   * allowances the OIDC sign-in flow needs — see cognitoConnectSrc in app.ts.
+   */
+  cognito?: CognitoConfig | null;
   sse: SseTimings;
 }

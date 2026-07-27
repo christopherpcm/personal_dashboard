@@ -82,6 +82,7 @@ export async function startApiServer(options: StartOptions): Promise<RunningServ
     devJwtSecret: options.devJwtSecret,
     webDistDir: options.webDistDir,
     autoProvisionWorkspaceId: options.autoProvisionWorkspaceId ?? null,
+    cognito: options.cognito ?? null,
     sse: {
       heartbeatMs: options.sse?.heartbeatMs ?? SSE_HEARTBEAT_MS,
       maxStreamMs: options.sse?.maxStreamMs ?? SSE_STREAM_MAX_MS,

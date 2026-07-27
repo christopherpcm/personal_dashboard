@@ -92,11 +92,21 @@ done < "$ENV_FILE"
 # fails with a ResourceInitializationError instead of anything obvious.
 EXEC_ROLE_NAME="${EXECUTION_ROLE_ARN##*/}"
 if [ "$(jq -r 'length' <<<"$SECRET_ENTRIES")" != "0" ]; then
-  aws iam put-role-policy --role-name "$EXEC_ROLE_NAME" \
+  # FATAL on failure, deliberately. If the execution role cannot read these
+  # secrets, every task fails to start with an opaque
+  # ResourceInitializationError — i.e. a silent warning here buys an outage in
+  # step 5. Aborting now leaves the RUNNING service untouched.
+  if ! aws iam put-role-policy --role-name "$EXEC_ROLE_NAME" \
     --policy-name flowtick-read-secrets \
     --policy-document "$(jq -n --argjson arns "$(jq '[.[].valueFrom]' <<<"$SECRET_ENTRIES")" \
       '{Version:"2012-10-17",Statement:[{Effect:"Allow",Action:["secretsmanager:GetSecretValue"],Resource:$arns}]}')" \
-    >/dev/null 2>&1 || echo "    (warning: could not attach flowtick-read-secrets to $EXEC_ROLE_NAME — attach it manually)"
+    >/dev/null; then
+    echo "FATAL: could not attach flowtick-read-secrets to $EXEC_ROLE_NAME."
+    echo "       Tasks would fail to start (ResourceInitializationError), so this deploy is aborting"
+    echo "       BEFORE touching the running service. Grant iam:PutRolePolicy or attach the policy manually."
+    exit 1
+  fi
+  echo "    execution role $EXEC_ROLE_NAME can read ${#SENSITIVE_KEYS} secret(s)"
 fi
 
 PRIMARY_CONTAINER=$(jq -n --arg image "$ECR_URI:$GIT_SHA" --argjson port "$CONTAINER_PORT" \

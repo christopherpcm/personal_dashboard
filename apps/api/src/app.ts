@@ -29,9 +29,26 @@ import type { AppDeps } from './types';
  * compromised frontend dependency, so they are applied to EVERY response,
  * ahead of the API routes and the static mount alike.
  *
- * `extraConnectSrc` (CSP_CONNECT_SRC, space-separated) exists because the
- * Cognito authority is a frontend build-time value the API cannot know.
+ * connect-src MUST include the Cognito endpoints or sign-in breaks: the SPA's
+ * oidc-client-ts fetches the discovery document and POSTs the PKCE code to the
+ * token endpoint, and both are cross-origin XHR. Those origins are DERIVED from
+ * the Cognito config the API already holds — deriving beats documenting,
+ * because a CSP that has to be kept in sync by hand is a CSP that will
+ * eventually lock users out. CSP_CONNECT_SRC remains for anything extra
+ * (a custom hosted-UI domain, an analytics endpoint).
  */
+export function cognitoConnectSrc(cognito: { region?: string | undefined } | null): string[] {
+  if (!cognito) return [];
+  const region = cognito.region;
+  if (!region) return [];
+  return [
+    // JWKS + OIDC discovery + token endpoint for a user-pool authority
+    `https://cognito-idp.${region}.amazonaws.com`,
+    // Hosted-UI / custom-domain authority (…auth.<region>.amazoncognito.com)
+    `https://*.auth.${region}.amazoncognito.com`,
+  ];
+}
+
 function securityHeaders(opts: { scriptHashes: string[]; extraConnectSrc: string[] }) {
   return secureHeaders({
     contentSecurityPolicy: {
@@ -86,7 +103,10 @@ export function createApp(deps: AppDeps): Hono<import('./types').AppEnv> {
     '*',
     securityHeaders({
       scriptHashes: inlineScriptHashes(deps.webDistDir),
-      extraConnectSrc: (process.env.CSP_CONNECT_SRC ?? '').split(/\s+/).filter(Boolean),
+      extraConnectSrc: [
+        ...cognitoConnectSrc(deps.cognito ?? null),
+        ...(process.env.CSP_CONNECT_SRC ?? '').split(/\s+/).filter(Boolean),
+      ],
     }),
   );
 
