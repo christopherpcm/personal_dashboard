@@ -49,6 +49,16 @@ export interface WsEvent {
   type: SseEventType;
   entity: SseEntity;
   entityId: string;
+  /**
+   * Deliver ONLY to this user (red-team RT-4). Events fan out per workspace, so
+   * without this every member learned the id and timing of another member's
+   * PRIVATE personal task, list, tag or notification — unreadable, but a
+   * metadata leak. Set it for owner-scoped entities; leave it undefined for
+   * genuinely shared ones (projects, sprints, board tasks) so they still
+   * broadcast. The SSE writer drops non-matching events for both live frames
+   * and ring-buffer replay.
+   */
+  audienceUserId?: string;
 }
 
 export const wsEventSchema: z.ZodType<WsEvent> = z.object({
@@ -60,6 +70,7 @@ export const wsEventSchema: z.ZodType<WsEvent> = z.object({
   ),
   entity: z.enum(SSE_ENTITIES),
   entityId: z.string().min(1),
+  audienceUserId: z.string().min(1).optional(),
 });
 
 /** Response of POST /v1/events/ticket. */

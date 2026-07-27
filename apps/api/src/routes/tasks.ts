@@ -80,11 +80,22 @@ async function decorateOne(repo: TaskRepo, row: TaskViewEntry): Promise<TaskJson
 export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
-  const publishTask = (c: Context<AppEnv>, type: 'created' | 'updated' | 'deleted', id: string) =>
+  /**
+   * RT-4: a PERSONAL-list task is visible only to its owner, so its event must
+   * be too — otherwise every workspace member learns its id and timing. Project
+   * tasks keep broadcasting: their audience is the project, not one user.
+   */
+  const publishTask = (
+    c: Context<AppEnv>,
+    type: 'created' | 'updated' | 'deleted',
+    id: string,
+    task?: { projectId: string | null },
+  ) =>
     publishEvent(deps.sql, c.get('workspaceId'), {
       type: `task.${type}`,
       entity: 'task',
       entityId: id,
+      ...(task && task.projectId === null ? { audienceUserId: c.get('user').id } : {}),
     });
 
   // GET /v1/tasks?view=…&tz=… — all smart-list / list / tag / filter views.
@@ -121,7 +132,7 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
     const input = await parseBody(c, createTaskInput);
     const repo = repoFor(deps, c);
     const task = await repo.create(input);
-    await publishTask(c, 'created', task.id);
+    await publishTask(c, 'created', task.id, task);
     return c.json({ task: await decorateOne(repo, task) }, 201);
   });
 
@@ -147,7 +158,7 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
     const patch = await parseBody(c, updateTaskInput);
     const repo = repoFor(deps, c);
     const task = await repo.update(c.req.param('id'), patch);
-    await publishTask(c, 'updated', task.id);
+    await publishTask(c, 'updated', task.id, task);
     return c.json({ task: await decorateOne(repo, task) });
   });
 
@@ -155,7 +166,7 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
   app.delete('/tasks/:id', async (c) => {
     const repo = repoFor(deps, c);
     const task = await repo.softDelete(c.req.param('id'));
-    await publishTask(c, 'deleted', task.id);
+    await publishTask(c, 'deleted', task.id, task);
     return c.json({ task });
   });
 
@@ -163,7 +174,7 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
   app.post('/tasks/:id/restore', async (c) => {
     const repo = repoFor(deps, c);
     const task = await repo.restore(c.req.param('id'));
-    await publishTask(c, 'updated', task.id);
+    await publishTask(c, 'updated', task.id, task);
     return c.json({ task });
   });
 
@@ -172,21 +183,21 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
   app.post('/tasks/:id/complete', async (c) => {
     const repo = repoFor(deps, c);
     const task = await repo.complete(c.req.param('id'));
-    await publishTask(c, 'updated', task.id);
+    await publishTask(c, 'updated', task.id, task);
     return c.json({ task });
   });
 
   app.post('/tasks/:id/wontdo', async (c) => {
     const repo = repoFor(deps, c);
     const task = await repo.wontdo(c.req.param('id'));
-    await publishTask(c, 'updated', task.id);
+    await publishTask(c, 'updated', task.id, task);
     return c.json({ task });
   });
 
   app.post('/tasks/:id/restart', async (c) => {
     const repo = repoFor(deps, c);
     const task = await repo.restart(c.req.param('id'));
-    await publishTask(c, 'updated', task.id);
+    await publishTask(c, 'updated', task.id, task);
     return c.json({ task });
   });
 
@@ -201,7 +212,7 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
       }
       const repo = repoFor(deps, c);
       const task = await repo.actOnOccurrence(c.req.param('id'), date.data, mode);
-      await publishTask(c, 'updated', task.id);
+      await publishTask(c, 'updated', task.id, task);
       return c.json({ task });
     };
 
@@ -214,7 +225,7 @@ export function taskRoutes(deps: AppDeps): Hono<AppEnv> {
     const input = await parseBody(c, reorderInput);
     const repo = repoFor(deps, c);
     const task = await repo.reorder(c.req.param('id'), input);
-    await publishTask(c, 'updated', task.id);
+    await publishTask(c, 'updated', task.id, task);
     return c.json({ task });
   });
 

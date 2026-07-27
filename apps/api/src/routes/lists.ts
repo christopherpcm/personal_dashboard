@@ -21,8 +21,14 @@ function repoFor(deps: Pick<AppDeps, 'db'>, c: Context<AppEnv>): OrganizeRepo {
 export function listRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
+  // RT-4: lists are owner-scoped entities — only the owner should hear about them.
   const publish = (c: Context<AppEnv>, type: 'created' | 'updated' | 'deleted', id: string) =>
-    publishEvent(deps.sql, c.get('workspaceId'), { type: `list.${type}`, entity: 'list', entityId: id });
+    publishEvent(deps.sql, c.get('workspaceId'), {
+      type: `list.${type}`,
+      entity: 'list',
+      entityId: id,
+      audienceUserId: c.get('user').id,
+    });
 
   // GET /v1/lists — only the caller's own lists (owner_user_id injected)
   app.get('/lists', async (c) => {

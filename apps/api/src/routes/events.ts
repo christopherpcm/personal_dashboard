@@ -64,7 +64,14 @@ export function eventStreamRoute(deps: AppDeps): Hono<AppEnv> {
         chain = chain.then(write).catch(() => finish());
       };
 
+      // RT-4: owner-scoped events are delivered only to their audience. One
+      // filter here covers BOTH live frames and ring-buffer replay below,
+      // because every frame goes through writeEvent.
+      const forThisViewer = (evt: WsEvent): boolean =>
+        evt.audienceUserId === undefined || evt.audienceUserId === ticket.userId;
+
       const unsubscribe = deps.hub.subscribe(ticket.workspaceId, (evt) => {
+        if (!forThisViewer(evt)) return;
         enqueue(() => writeEvent(stream, evt));
       });
       // Heartbeat doubles as a re-authorization tick (red-team RT-3). The
@@ -107,6 +114,7 @@ export function eventStreamRoute(deps: AppDeps): Hono<AppEnv> {
           );
         } else {
           for (const evt of missed) {
+            if (!forThisViewer(evt)) continue;
             enqueue(() => writeEvent(stream, evt));
           }
         }

@@ -24,3 +24,6 @@ Thumbs.db
 
 # agent/editor local config
 .claude/
+
+# Cognito app-client rollback snapshots (contain config, not secrets, but noisy)
+deploy/.cognito-snapshots/

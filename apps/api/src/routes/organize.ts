@@ -33,10 +33,13 @@ export function organizeRoutes(deps: AppDeps): Hono<AppEnv> {
     type: 'created' | 'updated' | 'deleted',
     id: string,
   ) =>
+    // RT-4: folders, tags and filters are all owner-scoped personal entities,
+    // so their events go to the owner alone rather than the whole workspace.
     publishEvent(deps.sql, c.get('workspaceId'), {
       type: `${entity}.${type}`,
       entity,
       entityId: id,
+      audienceUserId: c.get('user').id,
     });
 
   // Folders -------------------------------------------------------------------

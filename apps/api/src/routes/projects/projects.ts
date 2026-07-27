@@ -243,6 +243,9 @@ export function projectCrudRoutes(deps: AppDeps): Hono<AppEnv> {
           type: 'notification.created',
           entity: 'notification',
           entityId: notification.id,
+          // RT-4: a notification belongs to one person — don't tell the whole
+          // workspace that it happened.
+          audienceUserId: input.userId,
         });
         // Push + email are best-effort: a delivery failure must never 500 the
         // member add (both services are also internally no-throw, but the

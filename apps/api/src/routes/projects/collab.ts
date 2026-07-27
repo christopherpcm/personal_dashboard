@@ -113,6 +113,8 @@ export function collabRoutes(deps: AppDeps): Hono<AppEnv> {
         type: 'notification.created',
         entity: 'notification',
         entityId: notification.id,
+        // RT-4: only the mentioned user should learn they were mentioned.
+        audienceUserId: userId,
       });
       // Push + email are best-effort: a delivery failure must never 500 the
       // comment POST (both services are also internally no-throw, but the

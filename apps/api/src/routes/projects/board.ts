@@ -116,6 +116,8 @@ async function recordAssignment(
       type: 'notification.created',
       entity: 'notification',
       entityId: notification.id,
+      // RT-4: assignment notification is for the assignee alone.
+      audienceUserId: assigneeId,
     });
     // Push + email are best-effort: a delivery failure must never 500 the
     // assignment (both services are also internally no-throw, but the guard

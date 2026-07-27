@@ -37,6 +37,8 @@ export async function publishEvent(
     type: evt.type,
     entity: evt.entity,
     entityId: evt.entityId,
+    // owner-scoped delivery when the caller supplied an audience (RT-4)
+    ...(evt.audienceUserId ? { audienceUserId: evt.audienceUserId } : {}),
   };
   await sql.notify(SSE_CHANNEL, JSON.stringify(full));
   return full;
