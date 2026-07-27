@@ -215,3 +215,37 @@ hits — a single hit is just a 5% canary sample.
   2x2 quadrants; iOS keyboard-vs-bottom-sheet untested; SearchRailButton relies on
   Tailwind utility ordering; safe-area notch padding needs device tuning.
 - Older TODOs: Entra client-secret auto-rotation, custom Cognito *login* domain.
+
+## Project labels + make-lead + test-exit-code fix (2026-07-25) — DEPLOYED
+PR #7 merged (main 2ef424b); deployed as `flowtick:2ef424b`, migration 0005 applied.
+Verified live in the served bundle: "Unlabeled", "Manage labels", "Make lead", "All tasks".
+
+- **Project labels (epic-style)**: `project_labels` table + nullable `tasks.project_label_id`
+  (ON DELETE SET NULL — deleting a label never deletes tasks). ONE label per task, so the
+  label views + Unlabeled partition a project exactly. Personal `tags` are UNCHANGED and
+  still owner-scoped/absent from project UI — labels are a separate, shared concept.
+  Permission `project.labels.manage` = { member:false, project_admin: lead, global_admin:true };
+  ASSIGNING a label to a task uses the existing canEditTask. UI: label switcher above
+  board/backlog (All tasks · <label> · Unlabeled) filtering within the selected sprint —
+  the "board per label" UX as a filter over one board; label manager dialog; picker in the
+  task panel; colored chip on cards.
+- **Make lead**: ProjectMembersDialog can now promote a non-lead member (API already
+  supported PATCH /projects/:id { leadUserId }; only the UI was missing).
+- **🔴 vitest exit codes were lying — CI was green on red.** apps/api + packages/db boot an
+  embedded Postgres via vitest globalSetup; its teardown clobbered the exit code, so a
+  FAILING suite exited 0 at package AND root level. Proven with a canary (skip stop() and
+  the same run exits 1); packages/shared unaffected. Fixed by `scripts/vitest-guard.mjs`
+  (re-derives the result from vitest's own summary). KEEP THAT WRAPPER.
+
+### SmartPond seed — PENDING USER
+`scripts/seed-smartpond-labels.ts` (local) and a prod SQL file were prepared: 4 labels
+(PRODUCT DEVELOPMENT 17, SUR VEJO PROJECT PREP for Big Pond 4, SUR VEJO PROJECT 15,
+LOGISTICS 1 = 37 tasks), description/assignee/dueAt intentionally EMPTY. Verified locally
+and dry-run against prod-shaped SQL (created 4 labels/37 tasks, then ROLLBACK). Prod RDS is
+private → run the SQL from the CloudShell VPC environment. Aborts if SmartPond exists.
+
+### Aashish domain change (answered, no action needed)
+FlowTick keys users by Cognito subject, and `upsertUserFromClaims` overwrites email AND
+displayName from the token on EVERY login. So a pureli.com→pcmtech.com rename in the same
+Entra tenant needs NO FlowTick change — it self-updates at next login. Do NOT rename him in
+FlowTick's UI (it would be reverted); change the display name in Entra instead.
