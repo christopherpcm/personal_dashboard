@@ -4,7 +4,7 @@
  * is indistinguishable from a nonexistent one (404).
  */
 import { Hono } from 'hono';
-import { can, createListInput, reorderInput, updateListInput } from '@flowtick/shared';
+import { createListInput, reorderInput, updateListInput } from '@flowtick/shared';
 import { organizeRepo, publishEvent, type OrganizeRepo } from '@flowtick/db';
 import { ApiError, parseBody } from '../errors';
 import type { AppDeps, AppEnv } from '../types';
@@ -16,12 +16,6 @@ function repoFor(deps: Pick<AppDeps, 'db'>, c: Context<AppEnv>): OrganizeRepo {
     userId: c.get('user').id,
     role: c.get('role'),
   });
-}
-
-function assertCanManage(c: Context<AppEnv>): void {
-  if (!can(c.get('role'), 'personal.manage', { isOwner: true })) {
-    throw new ApiError(403, 'forbidden', 'Requires permission: personal.manage');
-  }
 }
 
 export function listRoutes(deps: AppDeps): Hono<AppEnv> {
@@ -47,7 +41,6 @@ export function listRoutes(deps: AppDeps): Hono<AppEnv> {
 
   // POST /v1/lists
   app.post('/lists', async (c) => {
-    assertCanManage(c);
     const input = await parseBody(c, createListInput);
     const list = await repoFor(deps, c).lists.create(input);
     await publish(c, 'created', list.id);
@@ -56,7 +49,6 @@ export function listRoutes(deps: AppDeps): Hono<AppEnv> {
 
   // PATCH /v1/lists/:id — rename / color / emoji / folder / view mode
   app.patch('/lists/:id', async (c) => {
-    assertCanManage(c);
     const patch = await parseBody(c, updateListInput);
     const list = await repoFor(deps, c).lists.update(c.req.param('id'), patch);
     await publish(c, 'updated', list.id);
@@ -65,7 +57,6 @@ export function listRoutes(deps: AppDeps): Hono<AppEnv> {
 
   // DELETE /v1/lists/:id — soft delete; the list's tasks land in the Trash
   app.delete('/lists/:id', async (c) => {
-    assertCanManage(c);
     const list = await repoFor(deps, c).lists.remove(c.req.param('id'));
     await publish(c, 'deleted', list.id);
     return c.json({ list });
@@ -73,7 +64,6 @@ export function listRoutes(deps: AppDeps): Hono<AppEnv> {
 
   // POST /v1/lists/:id/reorder — midpoint insertion (plan.md §4)
   app.post('/lists/:id/reorder', async (c) => {
-    assertCanManage(c);
     const input = await parseBody(c, reorderInput);
     const list = await repoFor(deps, c).lists.reorder(c.req.param('id'), input);
     await publish(c, 'updated', list.id);

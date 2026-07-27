@@ -13,17 +13,10 @@
  * cannot see is a 404) and sums only the caller's own owner-private focus rows.
  */
 import { Hono, type Context } from 'hono';
-import { can, createTaskTemplateInput, updateTaskTemplateInput } from '@flowtick/shared';
+import { createTaskTemplateInput, updateTaskTemplateInput } from '@flowtick/shared';
 import { focusDb, taskRepo, templatesDb, type TemplatesDb } from '@flowtick/db';
 import { ApiError, parseBody } from '../errors';
 import type { AppDeps, AppEnv } from '../types';
-
-/** Personal-data gate (plan.md §5): row-level ownership is enforced in SQL. */
-function assertCanManage(c: Context<AppEnv>): void {
-  if (!can(c.get('role'), 'personal.manage', { isOwner: true })) {
-    throw new ApiError(403, 'forbidden', 'Requires permission: personal.manage');
-  }
-}
 
 export function dataFeatureRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
@@ -56,14 +49,12 @@ export function dataFeatureRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.post('/task-templates', async (c) => {
-    assertCanManage(c);
     const input = await parseBody(c, createTaskTemplateInput);
     const template = await templates(c).create(input);
     return c.json({ template }, 201);
   });
 
   app.patch('/task-templates/:id', async (c) => {
-    assertCanManage(c);
     const patch = await parseBody(c, updateTaskTemplateInput);
     const template = await templates(c).update(c.req.param('id'), patch);
     if (!template) throw new ApiError(404, 'not_found', 'Template not found');
@@ -71,7 +62,6 @@ export function dataFeatureRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.delete('/task-templates/:id', async (c) => {
-    assertCanManage(c);
     const removed = await templates(c).remove(c.req.param('id'));
     if (!removed) throw new ApiError(404, 'not_found', 'Template not found');
     return c.body(null, 204);

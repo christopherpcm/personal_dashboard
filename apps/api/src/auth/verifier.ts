@@ -37,6 +37,15 @@ export function extractRoleClaim(payload: Record<string, unknown>): Role | undef
     : undefined;
 }
 
+/**
+ * True only for a definitively-verified email claim. Cognito's OIDC attribute
+ * mapping can deliver `email_verified` as a real boolean or as the string
+ * "true"; anything else (absent, false, "false", a number) fails closed.
+ */
+export function isVerifiedEmailClaim(raw: unknown): boolean {
+  return raw === true || raw === 'true';
+}
+
 export class CognitoVerifier implements TokenVerifier {
   private readonly verifier;
 
@@ -53,6 +62,15 @@ export class CognitoVerifier implements TokenVerifier {
     const email = typeof payload.email === 'string' ? payload.email : undefined;
     if (!email) {
       throw new Error('ID token is missing the email claim');
+    }
+    // SECURITY: the email claim is the invite-matching key (acceptOpenInvites)
+    // and the identity fallback key (upsertUserFromClaims). An UNVERIFIED
+    // address lets whoever holds the token claim someone else's pending invite,
+    // so an unverified claim is not an identity we accept. Cognito emits
+    // email_verified as a boolean or the string "true" depending on how the
+    // attribute was mapped from the upstream IdP — accept both, reject the rest.
+    if (!isVerifiedEmailClaim(payload.email_verified)) {
+      throw new Error('ID token email claim is not verified (email_verified is not true)');
     }
     const role = extractRoleClaim(payload as unknown as Record<string, unknown>);
     return {
