@@ -7,7 +7,12 @@
  */
 import { Crown, Trash2, UserPlus } from 'lucide-react';
 
-import { useMemberCandidates, useProject, useProjectMembersMutations } from '../hooks';
+import {
+  useMemberCandidates,
+  useProject,
+  useProjectMembersMutations,
+  useUpdateProject,
+} from '../hooks';
 import { GhostButton, Modal } from './ui';
 
 function label(displayName: string | null, email: string): string {
@@ -30,6 +35,18 @@ export function ProjectMembersDialog({
   const members = data?.members ?? [];
   const { data: candidates } = useMemberCandidates(projectId, canManage);
   const { add, remove } = useProjectMembersMutations(projectId);
+  // "Make lead" is a project edit (`project.edit`) — same right as managing
+  // members, which `canManage` already carries (lead | global_admin).
+  const updateProject = useUpdateProject(projectId);
+  const makeLead = (userId: string, name: string) => {
+    if (
+      !window.confirm(
+        `Make ${name} the lead of this project?\n\nThe current lead stays a project member.`,
+      )
+    )
+      return;
+    updateProject.mutate({ leadUserId: userId });
+  };
 
   return (
     <Modal
@@ -82,15 +99,26 @@ export function ProjectMembersDialog({
                   </span>
                 ) : (
                   canManage && (
-                    <button
-                      title="Remove from project"
-                      aria-label={`Remove ${label(m.displayName, m.email)}`}
-                      disabled={remove.isPending}
-                      onClick={() => remove.mutate(m.userId)}
-                      className="rounded p-1 text-muted hover:bg-danger/10 hover:text-danger disabled:opacity-50"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <span className="flex items-center gap-1">
+                      <button
+                        title="Make project lead"
+                        aria-label={`Make ${label(m.displayName, m.email)} project lead`}
+                        disabled={updateProject.isPending}
+                        onClick={() => makeLead(m.userId, label(m.displayName, m.email))}
+                        className="flex items-center gap-1 rounded border border-border px-2 py-1 text-xs text-muted hover:bg-surface-hover hover:text-warning disabled:opacity-50"
+                      >
+                        <Crown size={13} /> Make lead
+                      </button>
+                      <button
+                        title="Remove from project"
+                        aria-label={`Remove ${label(m.displayName, m.email)}`}
+                        disabled={remove.isPending}
+                        onClick={() => remove.mutate(m.userId)}
+                        className="rounded p-1 text-muted hover:bg-danger/10 hover:text-danger disabled:opacity-50"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </span>
                   )
                 )}
               </div>

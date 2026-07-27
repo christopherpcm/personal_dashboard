@@ -7,6 +7,7 @@ import { Hono } from 'hono';
 import type { AppDeps, AppEnv } from '../../types';
 import { boardRoutes } from './board';
 import { collabRoutes } from './collab';
+import { labelRoutes } from './labels';
 import { projectCrudRoutes } from './projects';
 import { sprintRoutes } from './sprints';
 
@@ -14,6 +15,7 @@ export function projectRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   app.route('/', projectCrudRoutes(deps));
   app.route('/', sprintRoutes(deps));
+  app.route('/', labelRoutes(deps));
   app.route('/', boardRoutes(deps));
   app.route('/', collabRoutes(deps));
   return app;

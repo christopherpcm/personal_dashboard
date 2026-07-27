@@ -29,6 +29,7 @@ export const projectKeys = {
   activity: (id: string) => ['project', id, 'activity'] as const,
   task: (id: string, taskId: string) => ['project', id, 'task', taskId] as const,
   candidates: (id: string) => ['project', id, 'candidates'] as const,
+  labels: (id: string) => ['project', id, 'labels'] as const,
   comments: (taskId: string) => ['taskComments', taskId] as const,
 };
 
@@ -127,6 +128,13 @@ export function useComments(taskId: string | null) {
   });
 }
 
+export function useProjectLabels(projectId: string) {
+  return useQuery({
+    queryKey: projectKeys.labels(projectId),
+    queryFn: () => pApi.listLabels(projectId),
+  });
+}
+
 export function useMemberCandidates(projectId: string, enabled: boolean) {
   return useQuery({
     queryKey: projectKeys.candidates(projectId),
@@ -149,6 +157,20 @@ export function useCreateProject() {
       qc.setQueryData(projectKeys.list, (old: ApiProject[] | undefined) =>
         old ? [...old, project] : [project],
       );
+    },
+  });
+}
+
+/** PATCH /v1/projects/:id — rename, recolor, archive, or hand over the lead. */
+export function useUpdateProject(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: Parameters<typeof pApi.updateProject>[1]) =>
+      pApi.updateProject(projectId, patch),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: projectKeys.detail(projectId) });
+      void qc.invalidateQueries({ queryKey: projectKeys.list });
+      void qc.invalidateQueries({ queryKey: projectKeys.overview });
     },
   });
 }
@@ -316,6 +338,35 @@ export function useCreateComment(taskId: string) {
   });
 }
 
+/** Create/rename/recolor/delete project labels. Mirrors the sprint mutation hooks. */
+export function useProjectLabelMutations(projectId: string) {
+  const qc = useQueryClient();
+  const invalidate = () => {
+    void qc.invalidateQueries({ queryKey: projectKeys.labels(projectId) });
+    void qc.invalidateQueries({ queryKey: projectKeys.detail(projectId) });
+    invalidateProjectData(qc, projectId);
+  };
+  const create = useMutation({
+    mutationFn: (input: { name: string; color?: string }) => pApi.createLabel(projectId, input),
+    onSuccess: invalidate,
+  });
+  const update = useMutation({
+    mutationFn: ({
+      labelId,
+      patch,
+    }: {
+      labelId: string;
+      patch: Parameters<typeof pApi.updateLabel>[2];
+    }) => pApi.updateLabel(projectId, labelId, patch),
+    onSuccess: invalidate,
+  });
+  const remove = useMutation({
+    mutationFn: (labelId: string) => pApi.deleteLabel(projectId, labelId),
+    onSuccess: invalidate,
+  });
+  return { create, update, remove };
+}
+
 export function useProjectMembersMutations(projectId: string) {
   const qc = useQueryClient();
   const invalidate = () => {
@@ -369,6 +420,8 @@ export function useProjectEvents(projectId: string): void {
           void qc.invalidateQueries({ queryKey: projectKeys.list });
           void qc.invalidateQueries({ queryKey: projectKeys.overview });
           void qc.invalidateQueries({ queryKey: projectKeys.detail(projectId) });
+          // label CRUD publishes project.updated
+          void qc.invalidateQueries({ queryKey: projectKeys.labels(projectId) });
         }),
       );
     }

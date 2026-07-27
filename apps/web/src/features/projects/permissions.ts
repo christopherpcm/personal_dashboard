@@ -40,6 +40,15 @@ export function canManageSprint(ctx: ProjectPermCtx): boolean {
   return canManageProject(ctx);
 }
 
+/**
+ * Manage the project's shared labels (`project.labels.manage`):
+ * lead (if project_admin) | global_admin. ASSIGNING an existing label to a task
+ * is a task edit (canEditTask), not a manage right.
+ */
+export function canManageLabels(ctx: ProjectPermCtx): boolean {
+  return canManageProject(ctx);
+}
+
 /** Assign tasks to members: lead (if project_admin) | global_admin. */
 export function canAssign(ctx: ProjectPermCtx): boolean {
   return canManageProject(ctx);

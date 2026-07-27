@@ -34,6 +34,7 @@ import {
   useComments,
   useCreateComment,
   useCreateProjectTask,
+  useProjectLabels,
   useProjectTask,
   useUpdateProjectTask,
 } from '../hooks';
@@ -44,6 +45,7 @@ import { STATUS_LABELS, memberLabel } from '../types';
 import { AssigneePicker } from './AssigneePicker';
 import { CommentComposer } from './CommentComposer';
 import { PointsEditor } from './PointsEditor';
+import { LabelDot, labelColorOf } from './ui';
 
 const STATUS_ORDER: ProjectTaskStatus[] = ['open', 'in_progress', 'review', 'done', 'wontdo'];
 
@@ -187,6 +189,7 @@ export function BoardTaskPanel({
   const { data: task, isLoading } = useProjectTask(projectId, taskId);
   const { data: comments } = useComments(taskId);
   const { data: parentTask } = useProjectTask(projectId, task?.parentTaskId ?? null);
+  const { data: labels } = useProjectLabels(projectId);
   const update = useUpdateProjectTask(projectId);
   const assign = useAssignProjectTask(projectId);
   const createComment = useCreateComment(taskId);
@@ -307,6 +310,36 @@ export function BoardTaskPanel({
                   </option>
                 ))}
               </select>
+            </Row>
+            {/* Shared project label (epic-style). Setting one is a task edit, so
+                it follows mayEdit — managing the label SET needs a manage right. */}
+            <Row label="Label">
+              <div className="flex min-w-0 items-center gap-2">
+                <select
+                  aria-label="Project label"
+                  value={task.projectLabelId ?? ''}
+                  disabled={!mayEdit}
+                  onChange={(e) =>
+                    update.mutate({
+                      taskId,
+                      patch: { projectLabelId: e.target.value === '' ? null : e.target.value },
+                    })
+                  }
+                  className="min-w-0 max-w-full rounded border border-border bg-canvas px-2 py-1 text-sm text-text outline-none focus:border-accent disabled:opacity-60"
+                >
+                  <option value="">None</option>
+                  {(labels ?? []).map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}
+                    </option>
+                  ))}
+                </select>
+                {task.projectLabelId != null &&
+                  (() => {
+                    const current = (labels ?? []).find((l) => l.id === task.projectLabelId);
+                    return current ? <LabelDot color={labelColorOf(current)} size={10} /> : null;
+                  })()}
+              </div>
             </Row>
             <Row label="Assignee">
               <div className="flex items-center gap-2">

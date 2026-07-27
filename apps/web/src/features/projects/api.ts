@@ -9,7 +9,8 @@ import type {
   ApiSprint,
   BoardData,
   MemberCandidate,
-  ProjectMember,
+  ProjectDetail,
+  ProjectLabel,
   ProjectOverviewCard,
   ProjectTask,
   ProjectTaskPriority,
@@ -27,7 +28,7 @@ export function listProjects(): Promise<ApiProject[]> {
   return apiFetch<{ projects: ApiProject[] }>('/v1/projects').then((r) => r.projects);
 }
 
-export function getProject(id: string): Promise<{ project: ApiProject; members: ProjectMember[] }> {
+export function getProject(id: string): Promise<ProjectDetail> {
   return apiFetch(`/v1/projects/${id}`);
 }
 
@@ -76,6 +77,41 @@ export function addProjectMember(projectId: string, userId: string): Promise<voi
 
 export function removeProjectMember(projectId: string, userId: string): Promise<void> {
   return apiFetch(`/v1/projects/${projectId}/members/${userId}`, { method: 'DELETE' });
+}
+
+// ---------------------------------------------------------------------------
+// Project labels (shared, project-scoped "epics" — NOT personal tags)
+// ---------------------------------------------------------------------------
+
+export function listLabels(projectId: string): Promise<ProjectLabel[]> {
+  return apiFetch<{ labels: ProjectLabel[] }>(`/v1/projects/${projectId}/labels`).then(
+    (r) => r.labels,
+  );
+}
+
+export function createLabel(
+  projectId: string,
+  input: { name: string; color?: string },
+): Promise<ProjectLabel> {
+  return apiFetch<{ label: ProjectLabel }>(`/v1/projects/${projectId}/labels`, {
+    method: 'POST',
+    body: input,
+  }).then((r) => r.label);
+}
+
+export function updateLabel(
+  projectId: string,
+  labelId: string,
+  patch: { name?: string; color?: string | null; sortOrder?: number },
+): Promise<ProjectLabel> {
+  return apiFetch<{ label: ProjectLabel }>(`/v1/projects/${projectId}/labels/${labelId}`, {
+    method: 'PATCH',
+    body: patch,
+  }).then((r) => r.label);
+}
+
+export function deleteLabel(projectId: string, labelId: string): Promise<void> {
+  return apiFetch(`/v1/projects/${projectId}/labels/${labelId}`, { method: 'DELETE' });
 }
 
 // ---------------------------------------------------------------------------
@@ -157,6 +193,8 @@ export function createProjectTask(
     descriptionMd?: string;
     priority?: ProjectTaskPriority;
     sprintId?: string | null;
+    /** Shared project label (epic-style); must belong to this project. */
+    projectLabelId?: string | null;
     assigneeId?: string | null;
     estimatePoints?: number | null;
     /** ISO datetime; server schema (createProjectTaskInput) accepts dueAt. */
@@ -192,6 +230,8 @@ export function updateProjectTask(
     sortOrder?: number;
     /** Re-parent the task; null detaches it to top-level. */
     parentTaskId?: string | null;
+    /** Shared project label; null clears it. Must belong to this task's project. */
+    projectLabelId?: string | null;
   },
 ): Promise<ProjectTask> {
   return apiFetch<{ task: ProjectTask }>(`/v1/projects/${projectId}/tasks/${taskId}`, {

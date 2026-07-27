@@ -36,6 +36,11 @@ const MATRIX: Record<PermissionAction, Record<Role, boolean | ResourceContext>> 
     global_admin: true,
   },
   'sprint.manage': { member: false, project_admin: { isProjectLead: true }, global_admin: true },
+  'project.labels.manage': {
+    member: false,
+    project_admin: { isProjectLead: true },
+    global_admin: true,
+  },
 
   'task.assign': { member: false, project_admin: { isProjectLead: true }, global_admin: true },
   'task.updateAssigned': {

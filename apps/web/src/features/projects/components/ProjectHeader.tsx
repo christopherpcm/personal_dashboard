@@ -11,8 +11,9 @@ import { useNavigate } from 'react-router-dom';
 import { ApiError } from '../../../lib/api/client';
 import { useDeleteProject, useDeleteSprint, useStartSprint } from '../hooks';
 import type { ProjectPermCtx } from '../permissions';
-import { canManageProject, canManageSprint } from '../permissions';
-import type { ApiProject, ApiSprint } from '../types';
+import { canManageLabels, canManageProject, canManageSprint } from '../permissions';
+import type { ApiProject, ApiSprint, ProjectLabel } from '../types';
+import { LabelSwitcher, type LabelFilter } from './LabelSwitcher';
 import { ProjectMembersDialog } from './ProjectMembersDialog';
 import { CompleteSprintDialog, CreateSprintDialog } from './SprintDialogs';
 import { GhostButton } from './ui';
@@ -97,6 +98,9 @@ export function ProjectHeader({
   sprints,
   selectedSprint,
   onSelectSprint,
+  labels,
+  labelFilter,
+  onSelectLabel,
   tab,
   onTab,
 }: {
@@ -105,6 +109,10 @@ export function ProjectHeader({
   sprints: ApiSprint[];
   selectedSprint: ApiSprint | null;
   onSelectSprint: (id: string | undefined) => void;
+  labels: ProjectLabel[];
+  /** Board/backlog label filter (state lives in ProjectPage). */
+  labelFilter: LabelFilter;
+  onSelectLabel: (filter: LabelFilter) => void;
   tab: ProjectTab;
   onTab: (t: ProjectTab) => void;
 }) {
@@ -173,6 +181,16 @@ export function ProjectHeader({
             <Users size={15} />
           </button>
           <SprintSelector sprints={sprints} selected={selectedSprint} onSelect={onSelectSprint} />
+          {/* The filter only applies to board + backlog, so it only shows there. */}
+          {(tab === 'board' || tab === 'backlog') && (
+            <LabelSwitcher
+              projectId={project.id}
+              labels={labels}
+              selected={labelFilter}
+              onSelect={onSelectLabel}
+              canManage={canManageLabels(perm)}
+            />
+          )}
           {mayManage && (
             <>
               <button

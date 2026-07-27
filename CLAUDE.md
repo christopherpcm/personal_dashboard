@@ -10,6 +10,10 @@ pnpm dev          # local stack: embedded Postgres (:5433) + API (:8787) + Vite 
 run.cmd           # same, resilient launcher (works when a stale Windows PATH breaks pnpm)
 pnpm test         # all suites (shared/db/api) — embedded PG, port-randomized, no Docker
 pnpm typecheck    # CHECK THE EXIT CODE — grepping output for "Done" has lied before
+#                 NOTE: `pnpm test` exit codes were UNRELIABLE until 2026-07-25 —
+#                 embedded-postgres teardown (apps/api, packages/db globalSetup)
+#                 clobbered them, so a FAILING suite exited 0 and CI went green on
+#                 red. Now wrapped by scripts/vitest-guard.mjs; keep that wrapper.
 pnpm lint         # eslint (root gate)
 pnpm build        # web dist + api bundle
 pnpm seed         # demo data (idempotent)

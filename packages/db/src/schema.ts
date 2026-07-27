@@ -269,6 +269,32 @@ export const sprints = pgTable(
   (t) => [index('sprints_ws_project_idx').on(t.workspaceId, t.projectId)],
 );
 
+/**
+ * Shared, project-scoped labels (epic-style). One label per task (nullable
+ * `tasks.projectLabelId`). NOT related to personal `tags`, which stay
+ * owner-scoped and absent from project UI.
+ */
+export const projectLabels = pgTable(
+  'project_labels',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    color: text('color'),
+    sortOrder: doublePrecision('sort_order').notNull().default(0),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('project_labels_project_name_unique').on(t.projectId, t.name),
+    index('project_labels_project_idx').on(t.projectId),
+  ],
+);
+
 // ---------------------------------------------------------------------------
 // Tasks & satellites
 // ---------------------------------------------------------------------------
@@ -284,6 +310,10 @@ export const tasks = pgTable(
     listId: uuid('list_id').references(() => lists.id, { onDelete: 'cascade' }),
     projectId: uuid('project_id').references(() => projects.id, { onDelete: 'cascade' }),
     sprintId: uuid('sprint_id').references(() => sprints.id, { onDelete: 'set null' }),
+    /** Shared project label (epic-style). Deleting a label unlabels, never deletes. */
+    projectLabelId: uuid('project_label_id').references((): AnyPgColumn => projectLabels.id, {
+      onDelete: 'set null',
+    }),
     parentTaskId: uuid('parent_task_id').references((): AnyPgColumn => tasks.id, {
       onDelete: 'cascade',
     }),
@@ -326,6 +356,7 @@ export const tasks = pgTable(
     ),
     index('tasks_ws_due_idx').on(t.workspaceId, t.dueAt),
     index('tasks_parent_idx').on(t.parentTaskId),
+    index('tasks_project_label_idx').on(t.projectLabelId),
   ],
 );
 

@@ -6,17 +6,20 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { ListChecks } from 'lucide-react';
 
-import type { ProjectMember, ProjectTask } from '../types';
-import { Avatar, PointsBadge, PriorityRing } from './ui';
+import type { ProjectLabel, ProjectMember, ProjectTask } from '../types';
+import { Avatar, LabelChip, PointsBadge, PriorityRing } from './ui';
 
 export function BoardCard({
   task,
   members,
+  labels = [],
   onOpen,
   draggable,
 }: {
   task: ProjectTask;
   members: ProjectMember[];
+  /** Project labels, used to resolve the task's label chip. */
+  labels?: ProjectLabel[];
   onOpen: (taskId: string) => void;
   draggable: boolean;
 }) {
@@ -27,6 +30,9 @@ export function BoardCard({
   });
 
   const assignee = members.find((m) => m.userId === task.assigneeId) ?? null;
+  const label = task.projectLabelId
+    ? (labels.find((l) => l.id === task.projectLabelId) ?? null)
+    : null;
 
   return (
     <div
@@ -43,7 +49,8 @@ export function BoardCard({
         <PriorityRing priority={task.priority} />
         <span className="min-w-0 flex-1 text-[13px] leading-snug text-text">{task.title}</span>
       </div>
-      <div className="mt-2 flex items-center gap-2">
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {label && <LabelChip label={label} />}
         <PointsBadge points={task.estimatePoints} />
         {task.subtaskCount != null && task.subtaskCount > 0 && (
           <span

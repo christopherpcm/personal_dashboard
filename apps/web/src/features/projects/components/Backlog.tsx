@@ -20,6 +20,7 @@ import type { ProjectPermCtx, TaskPermCtx } from '../permissions';
 import { canAssign, canCreateTask, canEditTask, canManageSprint } from '../permissions';
 import type { ApiSprint, ProjectMember, ProjectTask } from '../types';
 import { AssigneePicker } from './AssigneePicker';
+import { filterTasksByLabel, type LabelFilter } from './LabelSwitcher';
 import { PointsEditor } from './PointsEditor';
 import { PriorityRing } from './ui';
 
@@ -179,12 +180,15 @@ export function Backlog({
   members,
   sprints,
   perm,
+  labelFilter = 'all',
   onOpenTask,
 }: {
   projectId: string;
   tasks: ProjectTask[];
   members: ProjectMember[];
   sprints: ApiSprint[];
+  /** Label switcher selection, shared with the board. Applied to top-level rows. */
+  labelFilter?: LabelFilter;
   perm: ProjectPermCtx & { userId?: string };
   onOpenTask: (id: string) => void;
 }) {
@@ -212,7 +216,15 @@ export function Backlog({
     // ~list stay literal in project context (tags/lists are personal-scoped).
     const { title: parsedTitle, dueAt, priority } = parseProjectTaskInput(t);
     create.mutate(
-      { title: parsedTitle || t, dueAt: dueAt ?? undefined, priority },
+      {
+        title: parsedTitle || t,
+        dueAt: dueAt ?? undefined,
+        priority,
+        // Filtered to one label? Create into it so the new row stays visible.
+        ...(labelFilter !== 'all' && labelFilter !== 'unlabeled'
+          ? { projectLabelId: labelFilter }
+          : {}),
+      },
       {
         onSuccess: () => setTitle(''),
         onError: (err) =>
@@ -221,7 +233,10 @@ export function Backlog({
     );
   };
 
-  const sorted = [...tasks].sort((a, b) => a.sortOrder - b.sortOrder);
+  // Filter before rendering; subtasks stay with their (matching) parent row.
+  const sorted = [...filterTasksByLabel(tasks, labelFilter)].sort(
+    (a, b) => a.sortOrder - b.sortOrder,
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col">

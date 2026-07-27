@@ -10,6 +10,7 @@ export * from './migrate';
 export * from './scopedDb';
 export * from './templatesDb';
 export * from './projectsDb';
+export * from './projects/labelGuards';
 export * from './bootstrap';
 export * from './events';
 export * from './phase5';

@@ -9,7 +9,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "node ../../scripts/vitest-guard.mjs",
     "generate": "drizzle-kit generate",
     "seed": "tsx src/seed-cli.ts",
     "dev-db": "tsx src/testing/dev-db.ts"

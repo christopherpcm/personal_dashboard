@@ -20,10 +20,16 @@ import { useMemo, useState } from 'react';
 
 import { parseProjectTaskInput } from '../../../lib/quickadd/parse';
 import { useBreakpoint } from '../../../lib/useBreakpoint';
-import { useCreateProjectTask, useMoveBoardTask, useUpdateProjectTask } from '../hooks';
-import type { BoardData, ProjectMember, ProjectTask } from '../types';
+import {
+  useCreateProjectTask,
+  useMoveBoardTask,
+  useProjectLabels,
+  useUpdateProjectTask,
+} from '../hooks';
+import type { BoardData, ProjectLabel, ProjectMember, ProjectTask } from '../types';
 import { STATUS_LABELS } from '../types';
 import { BoardCard } from './BoardCard';
+import { filterTasksByLabel, type LabelFilter } from './LabelSwitcher';
 import { Avatar, PointsBadge, PriorityRing } from './ui';
 
 /** Columns shown on the board (plan.md §7.4 fixed set — wontdo lives elsewhere). */
@@ -109,6 +115,7 @@ function Column({
   status,
   tasks,
   members,
+  labels,
   onOpen,
   canEdit,
   onCreate,
@@ -117,6 +124,7 @@ function Column({
   status: ProjectTask['status'];
   tasks: ProjectTask[];
   members: ProjectMember[];
+  labels: ProjectLabel[];
   onOpen: (id: string) => void;
   canEdit: (t: ProjectTask) => boolean;
   onCreate: ((title: string, status: ProjectTask['status']) => void) | null;
@@ -141,6 +149,7 @@ function Column({
               key={t.id}
               task={t}
               members={members}
+              labels={labels}
               onOpen={onOpen}
               draggable={canEdit(t)}
             />
@@ -199,6 +208,7 @@ export function Board({
   sprintId,
   board,
   members,
+  labelFilter = 'all',
   onOpenTask,
   canEditTask,
   canCreate = false,
@@ -207,6 +217,8 @@ export function Board({
   sprintId: string | undefined;
   board: BoardData;
   members: ProjectMember[];
+  /** Label switcher selection; applied BEFORE column grouping so counts match. */
+  labelFilter?: LabelFilter;
   onOpenTask: (id: string) => void;
   canEditTask: (t: ProjectTask) => boolean;
   /** Member/admin may add tasks straight into a column (created in the board's sprint). */
@@ -215,6 +227,8 @@ export function Board({
   const move = useMoveBoardTask(projectId, sprintId);
   const create = useCreateProjectTask(projectId);
   const update = useUpdateProjectTask(projectId);
+  const { data: labelData } = useProjectLabels(projectId);
+  const labels = labelData ?? [];
   const [activeId, setActiveId] = useState<string | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
   // Phone shows one column at a time via the segmented switcher (Task 4.1);
@@ -234,6 +248,11 @@ export function Board({
         dueAt: dueAt ?? undefined,
         priority,
         sprintId: board.sprint?.id ?? sprintId ?? null,
+        // Filtered to one label? Create into it, so the new card doesn't
+        // vanish from the view it was added in.
+        ...(labelFilter !== 'all' && labelFilter !== 'unlabeled'
+          ? { projectLabelId: labelFilter }
+          : {}),
       },
       {
         onSuccess: (task) => {
@@ -243,13 +262,17 @@ export function Board({
     );
   };
 
+  // Label filter is applied BEFORE the status grouping, so the per-column
+  // counts always describe what the column actually shows.
   const columns = useMemo(() => {
     const cols: Record<string, ProjectTask[]> = {};
     for (const status of BOARD_COLUMNS) {
-      cols[status] = [...(board.columns[status] ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
+      cols[status] = [...filterTasksByLabel(board.columns[status] ?? [], labelFilter)].sort(
+        (a, b) => a.sortOrder - b.sortOrder,
+      );
     }
     return cols;
-  }, [board]);
+  }, [board, labelFilter]);
 
   const allTasks = useMemo(() => Object.values(columns).flat(), [columns]);
   const activeTask = activeId ? allTasks.find((t) => t.id === activeId) : undefined;
@@ -313,6 +336,7 @@ export function Board({
               status={phoneStatus}
               tasks={columns[phoneStatus] ?? []}
               members={members}
+              labels={labels}
               onOpen={onOpenTask}
               canEdit={canEditTask}
               onCreate={canCreate ? createInColumn : null}
@@ -328,6 +352,7 @@ export function Board({
               status={status}
               tasks={columns[status] ?? []}
               members={members}
+              labels={labels}
               onOpen={onOpenTask}
               canEdit={canEditTask}
               onCreate={canCreate ? createInColumn : null}

@@ -40,6 +40,8 @@ export const PERMISSION_ACTIONS = [
   'project.delete',
   'project.members.manage',
   'sprint.manage',
+  /** Create/rename/recolor/delete a project's shared labels (NOT personal tags). */
+  'project.labels.manage',
   // Tasks in projects
   'task.assign',
   'task.updateAssigned',
@@ -90,6 +92,9 @@ const PERMISSIONS: Record<PermissionAction, Record<Role, Rule>> = {
   'project.delete': { member: false, project_admin: lead, global_admin: true },
   'project.members.manage': { member: false, project_admin: lead, global_admin: true },
   'sprint.manage': { member: false, project_admin: lead, global_admin: true },
+  // Managing the label set is a lead/global-admin power. ASSIGNING an existing
+  // label to a task is gated by task.editInProject instead.
+  'project.labels.manage': { member: false, project_admin: lead, global_admin: true },
 
   'task.assign': { member: false, project_admin: lead, global_admin: true },
   'task.updateAssigned': {

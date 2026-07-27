@@ -20,6 +20,7 @@ import {
   useMe,
   useProject,
   useProjectEvents,
+  useProjectLabels,
   useSprints,
   useWorkload,
   useWorkspaceRole,
@@ -33,6 +34,7 @@ import { ProjectTimelineTab } from '../../views/project/ProjectTimelineTab';
 import { SprintCalendarTab } from '../../views/project/SprintCalendarTab';
 import { Backlog } from './Backlog';
 import { Board } from './Board';
+import type { LabelFilter } from './LabelSwitcher';
 import { BoardTaskPanel } from './BoardTaskPanel';
 import { ProjectHeader, type ProjectTab } from './ProjectHeader';
 
@@ -76,6 +78,8 @@ function ProjectContent({ projectId }: { projectId: string }) {
 
   const [tab, setTab] = useState<ProjectTab>('board');
   const [selectedSprintId, setSelectedSprintId] = useState<string | undefined>(undefined);
+  // "Board per label" = a filter over the one board, shared by board + backlog.
+  const [labelFilter, setLabelFilter] = useState<LabelFilter>('all');
   // Deep link (/task/:id → /project/:id?task=…) opens the board panel on load.
   const [searchParams] = useSearchParams();
   const [openTaskId, setOpenTaskId] = useState<string | null>(searchParams.get('task'));
@@ -88,6 +92,9 @@ function ProjectContent({ projectId }: { projectId: string }) {
   const { data: board } = useBoard(projectId, selectedSprintId);
   const { data: backlog } = useBacklog(projectId);
   const { data: workloadData } = useWorkload(projectId, selectedSprintId);
+
+  const { data: labelData } = useProjectLabels(projectId);
+  const labels = labelData ?? projectData?.labels ?? [];
 
   const members: ProjectMember[] = projectData?.members ?? [];
   const project = projectData?.project;
@@ -131,6 +138,9 @@ function ProjectContent({ projectId }: { projectId: string }) {
           sprints={sprintList}
           selectedSprint={selectedSprint}
           onSelectSprint={setSelectedSprintId}
+          labels={labels}
+          labelFilter={labelFilter}
+          onSelectLabel={setLabelFilter}
           tab={tab}
           onTab={setTab}
         />
@@ -145,6 +155,7 @@ function ProjectContent({ projectId }: { projectId: string }) {
                     sprintId={selectedSprintId}
                     board={board}
                     members={members}
+                    labelFilter={labelFilter}
                     onOpenTask={setOpenTaskId}
                     canEditTask={canEditTaskFn}
                     canCreate={canCreateTask(perm)}
@@ -166,6 +177,7 @@ function ProjectContent({ projectId }: { projectId: string }) {
               projectId={projectId}
               tasks={backlog ?? []}
               members={members}
+              labelFilter={labelFilter}
               sprints={sprintList}
               perm={perm}
               onOpenTask={setOpenTaskId}

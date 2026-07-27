@@ -106,6 +106,25 @@ export const completeSprintInput = z.object({
 export type CompleteSprintInput = z.infer<typeof completeSprintInput>;
 
 // ---------------------------------------------------------------------------
+// Project label inputs (shared, project-scoped "epics" — NOT personal tags)
+// ---------------------------------------------------------------------------
+
+export const createProjectLabelInput = z.object({
+  name: z.string().trim().min(1).max(60),
+  color: z.string().max(32).optional(),
+});
+export type CreateProjectLabelInput = z.infer<typeof createProjectLabelInput>;
+
+export const updateProjectLabelInput = z
+  .object({
+    name: z.string().trim().min(1).max(60).optional(),
+    color: z.string().max(32).nullable().optional(),
+    sortOrder: z.number().finite().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: 'No fields to update' });
+export type UpdateProjectLabelInput = z.infer<typeof updateProjectLabelInput>;
+
+// ---------------------------------------------------------------------------
 // Board / project-task inputs
 // ---------------------------------------------------------------------------
 
@@ -128,6 +147,8 @@ export const createProjectTaskInput = z.object({
   /** Promote this task to a subtask of another task in the same project (single-level). */
   parentTaskId: z.uuid().optional(),
   sprintId: z.uuid().nullable().optional(),
+  /** Shared project label (epic-style). Must belong to this project. */
+  projectLabelId: z.uuid().nullable().optional(),
   assigneeId: z.string().min(1).nullable().optional(),
   estimatePoints: z.number().min(0).max(1000).nullable().optional(),
   dueAt: isoDateTimeSchema.nullable().optional(),
@@ -142,6 +163,8 @@ export const updateProjectTaskInput = z.object({
   status: taskStatusSchema.optional(),
   /** Re-parent (null detaches to top-level). Parent must share this task's project. */
   parentTaskId: z.uuid().nullable().optional(),
+  /** Shared project label (null clears). Must belong to this task's project. */
+  projectLabelId: z.uuid().nullable().optional(),
   estimatePoints: z.number().min(0).max(1000).nullable().optional(),
   /** Estimated duration in minutes (null = unsized). Additive parity with personal tasks. */
   durationMinutes: z.number().int().min(0).max(100000).nullable().optional(),
@@ -225,6 +248,14 @@ export interface ProjectMemberWire {
   email: string;
   displayName: string | null;
   isLead: boolean;
+}
+
+export interface ProjectLabelWire {
+  id: string;
+  projectId: string;
+  name: string;
+  color: string | null;
+  sortOrder: number;
 }
 
 export interface WorkloadRowWire {

@@ -15,6 +15,7 @@ import {
   lists,
   memberships,
   notifications,
+  projectLabels,
   projectMembers,
   projects,
   sprints,
@@ -22,12 +23,14 @@ import {
   tasks,
   users,
 } from './schema';
+import { assertValidProjectLabel } from './projects/labelGuards';
 import { assertValidParent } from './tasks/subtaskGuards';
 import { DomainError } from './tasks/errors';
 import { OPEN_STATUSES } from './tasks/visibility';
 
 export type ProjectRow = typeof projects.$inferSelect;
 export type SprintRow = typeof sprints.$inferSelect;
+export type ProjectLabelRow = typeof projectLabels.$inferSelect;
 // TaskRow/TaskViewEntry are exported by ./tasks (taskRepo); re-defining them
 // here made the package index re-export ambiguous.
 import type { TaskRow, TaskViewEntry } from './tasks';
@@ -61,6 +64,9 @@ export function projectsScope(db: Db, workspaceId: string) {
       eq(tasks.projectId, projectId),
       isNull(tasks.deletedAt),
     );
+
+  const labelGuard = (projectId: string) =>
+    and(eq(projectLabels.workspaceId, workspaceId), eq(projectLabels.projectId, projectId));
 
   /** Closed = NOT open (done/wontdo) — the same predicate taskRepo uses. */
   const isClosed = (row: { status: TaskRow['status'] }): boolean =>
@@ -617,6 +623,66 @@ export function projectsScope(db: Db, workspaceId: string) {
     },
 
     // ------------------------------------------------------------------
+    // Project labels (shared, project-scoped "epics" — NOT personal tags)
+    // ------------------------------------------------------------------
+    labels: {
+      async forProject(projectId: string) {
+        return db
+          .select()
+          .from(projectLabels)
+          .where(labelGuard(projectId))
+          .orderBy(asc(projectLabels.sortOrder), asc(projectLabels.createdAt));
+      },
+      async byId(projectId: string, labelId: string) {
+        const rows = await db
+          .select()
+          .from(projectLabels)
+          .where(and(eq(projectLabels.id, labelId), labelGuard(projectId)))
+          .limit(1);
+        return rows[0] ?? null;
+      },
+      async create(projectId: string, values: { name: string; color?: string | undefined }) {
+        const maxRows = await db
+          .select({ max: sql<number | null>`max(${projectLabels.sortOrder})` })
+          .from(projectLabels)
+          .where(labelGuard(projectId));
+        const rows = await db
+          .insert(projectLabels)
+          .values({
+            name: values.name,
+            color: values.color ?? null,
+            sortOrder: (maxRows[0]?.max ?? 0) + 1,
+            projectId,
+            workspaceId,
+          })
+          .returning();
+        const row = rows[0];
+        if (!row) throw new Error('project label insert returned no row');
+        return row;
+      },
+      async update(
+        projectId: string,
+        labelId: string,
+        patch: Partial<Pick<ProjectLabelRow, 'name' | 'color' | 'sortOrder'>>,
+      ) {
+        const rows = await db
+          .update(projectLabels)
+          .set(patch)
+          .where(and(eq(projectLabels.id, labelId), labelGuard(projectId)))
+          .returning();
+        return rows[0] ?? null;
+      },
+      /** Delete a label; its tasks survive with projectLabelId = null (FK set null). */
+      async remove(projectId: string, labelId: string) {
+        const rows = await db
+          .delete(projectLabels)
+          .where(and(eq(projectLabels.id, labelId), labelGuard(projectId)))
+          .returning();
+        return rows[0] ?? null;
+      },
+    },
+
+    // ------------------------------------------------------------------
     // Project tasks (board + backlog + timeline)
     // ------------------------------------------------------------------
     tasks: {
@@ -675,6 +741,7 @@ export function projectsScope(db: Db, workspaceId: string) {
           priority?: TaskRow['priority'] | undefined;
           status?: TaskStatus | undefined;
           sprintId?: string | null | undefined;
+          projectLabelId?: string | null | undefined;
           assigneeId?: string | null | undefined;
           estimatePoints?: number | null | undefined;
           dueAt?: Date | null | undefined;
@@ -693,11 +760,15 @@ export function projectsScope(db: Db, workspaceId: string) {
             projectId,
           });
         }
+        if (values.projectLabelId != null) {
+          await assertValidProjectLabel(db, values.projectLabelId, projectId);
+        }
         const rows = await db
           .insert(tasks)
           .values({
             ...values,
             parentTaskId: values.parentTaskId ?? null,
+            projectLabelId: values.projectLabelId ?? null,
             // scoping + XOR home are forced here — never taken from the caller
             workspaceId,
             projectId,
@@ -726,6 +797,7 @@ export function projectsScope(db: Db, workspaceId: string) {
             | 'startAt'
             | 'sortOrder'
             | 'sprintId'
+            | 'projectLabelId'
             | 'assigneeId'
             | 'completedAt'
             | 'parentTaskId'
@@ -751,6 +823,10 @@ export function projectsScope(db: Db, workspaceId: string) {
             listId: null,
             projectId,
           });
+        }
+        // Explicit null clears the label; a non-null id must be same-project.
+        if (patch.projectLabelId !== undefined && patch.projectLabelId !== null) {
+          await assertValidProjectLabel(db, patch.projectLabelId, projectId);
         }
         const rows = await db
           .update(tasks)

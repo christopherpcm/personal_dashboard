@@ -206,6 +206,59 @@ export function PriorityRing({ priority, size = 14 }: { priority: ProjectTaskPri
   );
 }
 
+// ---------------------------------------------------------------------------
+// Project label chip (shared, project-scoped labels — NOT personal tags)
+// ---------------------------------------------------------------------------
+
+/** Palette offered by the label manager; also the fallback for an uncolored label. */
+export const LABEL_COLORS = [
+  '#5C6BC0',
+  '#26A69A',
+  '#66996a',
+  '#B58A3D',
+  '#EF6C99',
+  '#7E57C2',
+  '#8D6E63',
+  '#42A5F5',
+];
+
+export const LABEL_FALLBACK_COLOR = '#6B7280';
+
+export function labelColorOf(label: { color: string | null }): string {
+  return label.color ?? LABEL_FALLBACK_COLOR;
+}
+
+export function LabelDot({ color, size = 8 }: { color: string; size?: number }) {
+  return (
+    <span
+      aria-hidden
+      className="inline-block shrink-0 rounded-full"
+      style={{ width: size, height: size, background: color }}
+    />
+  );
+}
+
+/** Compact colored chip for a task's project label. */
+export function LabelChip({
+  label,
+  className = '',
+}: {
+  label: { name: string; color: string | null };
+  className?: string;
+}) {
+  const color = labelColorOf(label);
+  return (
+    <span
+      title={`Label: ${label.name}`}
+      className={`inline-flex h-5 max-w-28 items-center gap-1 rounded-full px-1.5 text-[11px] font-medium ${className}`}
+      style={{ background: `${color}26`, color }}
+    >
+      <LabelDot color={color} size={6} />
+      <span className="truncate">{label.name}</span>
+    </span>
+  );
+}
+
 export function PointsBadge({ points }: { points: number | null }) {
   if (points == null) return null;
   return (

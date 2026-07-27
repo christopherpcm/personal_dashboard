@@ -257,6 +257,7 @@ export function boardRoutes(deps: AppDeps): Hono<AppEnv> {
       status: input.status,
       parentTaskId: input.parentTaskId ?? null,
       sprintId: input.sprintId ?? null,
+      projectLabelId: input.projectLabelId ?? null,
       assigneeId,
       estimatePoints: input.estimatePoints,
       dueAt: input.dueAt != null ? new Date(input.dueAt) : null,
@@ -306,6 +307,10 @@ export function boardRoutes(deps: AppDeps): Hono<AppEnv> {
       ...(input.priority !== undefined ? { priority: input.priority } : {}),
       ...(input.estimatePoints !== undefined ? { estimatePoints: input.estimatePoints } : {}),
       ...(input.durationMinutes !== undefined ? { durationMinutes: input.durationMinutes } : {}),
+      // Setting a label is a task edit (task.editInProject above), NOT
+      // project.labels.manage. The same-project invariant is enforced by the
+      // repo guard (assertValidProjectLabel): 404 missing / 400 wrong project.
+      ...(input.projectLabelId !== undefined ? { projectLabelId: input.projectLabelId } : {}),
       ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
       ...(input.dueAt !== undefined
         ? { dueAt: input.dueAt === null ? null : new Date(input.dueAt) }

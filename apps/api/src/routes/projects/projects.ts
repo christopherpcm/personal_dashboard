@@ -109,12 +109,15 @@ export function projectCrudRoutes(deps: AppDeps): Hono<AppEnv> {
   // GET /v1/projects/:id — project + members (visible to viewers)
   app.get('/projects/:id', async (c) => {
     const ctx = await loadProject(deps, c, c.req.param('id'));
-    const members = await ctx.scope.members.ofProject(ctx.project.id);
+    const [members, labels] = await Promise.all([
+      ctx.scope.members.ofProject(ctx.project.id),
+      ctx.scope.labels.forProject(ctx.project.id),
+    ]);
     const wire: ProjectMemberWire[] = members.map((m) => ({
       ...m,
       isLead: m.userId === ctx.project.leadUserId,
     }));
-    return c.json({ project: ctx.project, members: wire });
+    return c.json({ project: ctx.project, members: wire, labels });
   });
 
   // PATCH /v1/projects/:id — lead | global_admin

@@ -43,6 +43,25 @@ export interface MemberCandidate {
   displayName: string | null;
 }
 
+/**
+ * Shared, project-scoped label (epic-style, one per task).
+ * NOT the personal `tags` concept — those stay owner-scoped and out of project UI.
+ */
+export interface ProjectLabel {
+  id: string;
+  projectId: string;
+  name: string;
+  color: string | null;
+  sortOrder: number;
+}
+
+/** GET /v1/projects/:id payload. */
+export interface ProjectDetail {
+  project: ApiProject;
+  members: ProjectMember[];
+  labels?: ProjectLabel[];
+}
+
 export interface ApiSprint {
   id: string;
   projectId: string;
@@ -58,6 +77,8 @@ export interface ProjectTask {
   workspaceId: string;
   projectId: string;
   sprintId: string | null;
+  /** Shared project label (epic-style); null = unlabeled. */
+  projectLabelId?: string | null;
   title: string;
   descriptionMd: string | null;
   status: ProjectTaskStatus;
