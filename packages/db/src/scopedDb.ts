@@ -131,14 +131,20 @@ export function scopedDb(db: Db, workspaceId: string, userId?: string) {
           })
           .from(memberships)
           .innerJoin(users, eq(memberships.userId, users.id))
-          .where(eq(memberships.workspaceId, workspaceId))
+          .where(and(eq(memberships.workspaceId, workspaceId), isNull(memberships.removedAt)))
           .orderBy(asc(memberships.joinedAt));
       },
       async byUserId(uid: string) {
         const rows = await db
           .select()
           .from(memberships)
-          .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, uid)))
+          .where(
+            and(
+              eq(memberships.workspaceId, workspaceId),
+              eq(memberships.userId, uid),
+              isNull(memberships.removedAt),
+            ),
+          )
           .limit(1);
         return rows[0] ?? null;
       },
@@ -146,14 +152,26 @@ export function scopedDb(db: Db, workspaceId: string, userId?: string) {
         const rows = await db
           .select({ userId: memberships.userId })
           .from(memberships)
-          .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.role, role)));
+          .where(
+            and(
+              eq(memberships.workspaceId, workspaceId),
+              eq(memberships.role, role),
+              isNull(memberships.removedAt),
+            ),
+          );
         return rows.length;
       },
       async updateRole(uid: string, role: Role) {
         const rows = await db
           .update(memberships)
           .set({ role })
-          .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, uid)))
+          .where(
+            and(
+              eq(memberships.workspaceId, workspaceId),
+              eq(memberships.userId, uid),
+              isNull(memberships.removedAt),
+            ),
+          )
           .returning();
         return rows[0] ?? null;
       },

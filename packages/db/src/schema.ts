@@ -97,6 +97,15 @@ export const memberships = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     role: workspaceRoleEnum('role').notNull().default('member'),
     joinedAt: timestamptz('joined_at').notNull().defaultNow(),
+    /**
+     * Soft-delete tombstone (red-team RT-2). Membership is removed by SETTING
+     * this rather than deleting the row, because AUTO_PROVISION_WORKSPACE_ID
+     * re-runs on every authenticated request: a hard delete would be undone by
+     * the removed user's very next call. The surviving row is what tells
+     * autoProvisionMembership "this person was deliberately evicted — do not
+     * resurrect them".
+     */
+    removedAt: timestamptz('removed_at'),
   },
   (t) => [
     primaryKey({ columns: [t.workspaceId, t.userId] }),

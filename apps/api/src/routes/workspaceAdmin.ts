@@ -4,7 +4,7 @@
  */
 import { Hono } from 'hono';
 import { createInviteInput, updateMemberRoleInput } from '@flowtick/shared';
-import { findUserByEmail, publishEvent } from '@flowtick/db';
+import { findUserByEmail, publishEvent, removeMembership } from '@flowtick/db';
 import { ApiError, parseBody } from '../errors';
 import { assertPathWorkspaceMatches, requirePermission } from '../middleware/workspace';
 import { sendEmailToAddress } from '../notify/emailService';
@@ -111,6 +111,54 @@ export function workspaceAdminRoutes(deps: AppDeps): Hono<AppEnv> {
         entityId: targetUserId,
       });
       return c.json({ member: updated });
+    },
+  );
+
+  // DELETE /v1/workspaces/:id/members/:uid — evict a member (global_admin).
+  //
+  // Red-team RT-2: `workspace.members.remove` existed in the permission model
+  // with NO route and NO UI, so there was no way to off-board anyone — and
+  // because AUTO_PROVISION_WORKSPACE_ID re-runs on every authenticated request,
+  // even deleting the row by hand was undone by the user's next call. Removal
+  // is a soft delete precisely so it survives that.
+  app.delete(
+    '/workspaces/:id/members/:uid',
+    requirePermission('workspace.members.remove'),
+    async (c) => {
+      assertPathWorkspaceMatches(c.req.param('id'), c.get('workspaceId'));
+      const scoped = c.get('scoped');
+      const targetUserId = c.req.param('uid');
+
+      if (targetUserId === c.get('user').id) {
+        throw new ApiError(
+          409,
+          'conflict',
+          'You cannot remove yourself; ask another global admin to do it',
+        );
+      }
+
+      const target = await scoped.members.byUserId(targetUserId);
+      if (!target) {
+        throw new ApiError(404, 'not_found', 'No such member in this workspace');
+      }
+      // Same invariant as the role change: never leave the workspace unmanageable.
+      if (target.role === 'global_admin') {
+        const admins = await scoped.members.countByRole('global_admin');
+        if (admins <= 1) {
+          throw new ApiError(409, 'conflict', 'Cannot remove the last global admin');
+        }
+      }
+
+      const removed = await removeMembership(deps.db, c.get('workspaceId'), targetUserId);
+      if (!removed) {
+        throw new ApiError(404, 'not_found', 'No such member in this workspace');
+      }
+      await publishEvent(deps.sql, c.get('workspaceId'), {
+        type: 'membership.updated',
+        entity: 'membership',
+        entityId: targetUserId,
+      });
+      return c.body(null, 204);
     },
   );
 

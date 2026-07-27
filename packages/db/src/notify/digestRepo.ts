@@ -37,7 +37,9 @@ export function digestRepo(db: Db) {
           prefs: users.prefs,
         })
         .from(memberships)
-        .innerJoin(users, eq(memberships.userId, users.id));
+        .innerJoin(users, eq(memberships.userId, users.id))
+        // don't keep emailing people who were removed from the workspace (RT-2)
+        .where(isNull(memberships.removedAt));
       return rows.map((r) => ({
         workspaceId: r.workspaceId,
         userId: r.userId,

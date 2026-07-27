@@ -12,7 +12,7 @@
  *                       weekly throughput avg, overdue, WIP) over 30 days
  * Period key: '30d'.
  */
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { RollupCache } from '@flowtick/shared';
 import type { Db } from '../client';
 import { memberships, projects, statsRollups, workspaces } from '../schema';
@@ -70,7 +70,7 @@ export async function computeWorkspaceRollups(
   const members = await db
     .select({ userId: memberships.userId })
     .from(memberships)
-    .where(eq(memberships.workspaceId, workspaceId));
+    .where(and(eq(memberships.workspaceId, workspaceId), isNull(memberships.removedAt)));
 
   for (const member of members) {
     const stats = await computePersonalStats(db, workspaceId, member.userId, {

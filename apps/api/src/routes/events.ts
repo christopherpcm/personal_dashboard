@@ -9,6 +9,7 @@
 import { Hono } from 'hono';
 import { streamSSE, type SSEStreamingApi } from 'hono/streaming';
 import { SSE_RESET_EVENT, type SseTicketResponse, type WsEvent } from '@flowtick/shared';
+import { findMembership } from '@flowtick/db';
 import { ApiError } from '../errors';
 import type { AppDeps, AppEnv } from '../types';
 
@@ -66,8 +67,23 @@ export function eventStreamRoute(deps: AppDeps): Hono<AppEnv> {
       const unsubscribe = deps.hub.subscribe(ticket.workspaceId, (evt) => {
         enqueue(() => writeEvent(stream, evt));
       });
+      // Heartbeat doubles as a re-authorization tick (red-team RT-3). The
+      // ticket authorizes at ISSUE time and the stream then lives ~110s, so a
+      // user evicted mid-stream would keep receiving workspace events until it
+      // expired. Re-checking membership here bounds that to one heartbeat.
       const heartbeat = setInterval(() => {
-        enqueue(() => stream.write(`: hb ${Date.now()}\n\n`));
+        enqueue(async () => {
+          const stillMember = await findMembership(
+            deps.db,
+            ticket.workspaceId,
+            ticket.userId,
+          ).catch(() => null);
+          if (!stillMember) {
+            finish(); // membership revoked — drop the stream
+            return;
+          }
+          await stream.write(`: hb ${Date.now()}\n\n`);
+        });
       }, deps.sse.heartbeatMs);
       // Graceful end below the platform's ~120s response cap; the client
       // reconnect wrapper fetches a fresh ticket and resumes via `last`.

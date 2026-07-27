@@ -3,7 +3,7 @@
  * run WITHOUT a workspace scope. They deal with identity (users), workspace
  * membership resolution, workspace creation, and login-time invite matching.
  */
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { INBOX_LIST_NAME, type Role } from '@flowtick/shared';
 import type { Db } from './client';
 import { invites, lists, memberships, users, workspaces } from './schema';
@@ -109,10 +109,14 @@ export async function acceptOpenInvites(db: Db, userId: string, email: string): 
   let accepted = 0;
   for (const invite of open) {
     await db.transaction(async (tx) => {
+      // A fresh invite is a deliberate re-admit, so it clears any tombstone.
       await tx
         .insert(memberships)
         .values({ workspaceId: invite.workspaceId, userId, role: invite.role })
-        .onConflictDoNothing();
+        .onConflictDoUpdate({
+          target: [memberships.workspaceId, memberships.userId],
+          set: { removedAt: null, role: invite.role },
+        });
       await tx.update(invites).set({ acceptedAt: new Date() }).where(eq(invites.id, invite.id));
       // Every member gets an Inbox in each workspace they join.
       await ensureInbox(tx, invite.workspaceId, userId);
@@ -140,7 +144,10 @@ export async function autoProvisionMembership(
   userId: string,
   role: Role,
 ): Promise<boolean> {
-  const existing = await findMembership(db, workspaceId, userId);
+  // Look at ANY row, not just active ones: a tombstoned membership means an
+  // admin deliberately evicted this person, and auto-provisioning must not
+  // hand their access straight back on the next request (red-team RT-2).
+  const existing = await findMembershipRow(db, workspaceId, userId);
   if (existing) return false;
 
   try {
@@ -201,14 +208,79 @@ export async function findUserById(
   return rows[0] ?? null;
 }
 
-/** Resolve the caller's membership for the isolation gate. */
+/**
+ * Resolve the caller's ACTIVE membership for the isolation gate. A tombstoned
+ * row (removedAt set) is not a membership — see removeMembership (RT-2).
+ */
 export async function findMembership(db: Db, workspaceId: string, userId: string) {
+  const rows = await db
+    .select()
+    .from(memberships)
+    .where(
+      and(
+        eq(memberships.workspaceId, workspaceId),
+        eq(memberships.userId, userId),
+        isNull(memberships.removedAt),
+      ),
+    )
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+/** Any membership row, tombstoned or not — used to detect deliberate eviction. */
+async function findMembershipRow(db: Db, workspaceId: string, userId: string) {
   const rows = await db
     .select()
     .from(memberships)
     .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
     .limit(1);
   return rows[0] ?? null;
+}
+
+/**
+ * Evict a user from a workspace (red-team RT-2). Soft delete, deliberately:
+ * AUTO_PROVISION_WORKSPACE_ID re-runs on every authenticated request, so a hard
+ * DELETE would be undone by the removed user's very next call. Returns false if
+ * there was no active membership to remove.
+ */
+export async function removeMembership(
+  db: Db,
+  workspaceId: string,
+  userId: string,
+): Promise<boolean> {
+  const rows = await db
+    .update(memberships)
+    .set({ removedAt: new Date() })
+    .where(
+      and(
+        eq(memberships.workspaceId, workspaceId),
+        eq(memberships.userId, userId),
+        isNull(memberships.removedAt),
+      ),
+    )
+    .returning({ userId: memberships.userId });
+  return rows.length > 0;
+}
+
+/** Undo an eviction (re-invite / mistake recovery). */
+export async function restoreMembership(
+  db: Db,
+  workspaceId: string,
+  userId: string,
+  role: Role,
+): Promise<boolean> {
+  const rows = await db
+    .update(memberships)
+    .set({ removedAt: null, role })
+    .where(
+      and(
+        eq(memberships.workspaceId, workspaceId),
+        eq(memberships.userId, userId),
+        isNotNull(memberships.removedAt),
+      ),
+    )
+    .returning({ userId: memberships.userId });
+  return rows.length > 0;
 }
 
 /** All workspaces the user belongs to, with their role. */
@@ -222,7 +294,8 @@ export async function workspacesForUser(db: Db, userId: string) {
     })
     .from(memberships)
     .innerJoin(workspaces, eq(memberships.workspaceId, workspaces.id))
-    .where(eq(memberships.userId, userId));
+    // evicted users must not still see the workspace in /v1/me (RT-2)
+    .where(and(eq(memberships.userId, userId), isNull(memberships.removedAt)));
 }
 
 /**

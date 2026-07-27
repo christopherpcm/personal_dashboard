@@ -400,14 +400,21 @@ export function projectsScope(db: Db, workspaceId: string) {
           })
           .from(memberships)
           .innerJoin(users, eq(memberships.userId, users.id))
-          .where(eq(memberships.workspaceId, workspaceId))
+          // evicted users are not candidates and not @mentionable (RT-2)
+          .where(and(eq(memberships.workspaceId, workspaceId), isNull(memberships.removedAt)))
           .orderBy(asc(users.email));
       },
       async isWorkspaceMember(userId: string) {
         const rows = await db
           .select({ userId: memberships.userId })
           .from(memberships)
-          .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
+          .where(
+            and(
+              eq(memberships.workspaceId, workspaceId),
+              eq(memberships.userId, userId),
+              isNull(memberships.removedAt),
+            ),
+          )
           .limit(1);
         return rows.length > 0;
       },
