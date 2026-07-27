@@ -17,7 +17,11 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { sign } from 'hono/jwt';
 import { DEFAULT_DEV_JWT_SECRET } from '@flowtick/shared';
 import { devSubForEmail } from '@flowtick/db';
-import { isVerifiedEmailClaim } from '../src/auth/verifier';
+import {
+  isFederatedIdentity,
+  isTrustedEmailClaim,
+  isVerifiedEmailClaim,
+} from '../src/auth/verifier';
 import { api, devLogin, startTestServer } from './helpers';
 import type { RunningServer } from '../src/server';
 
@@ -28,6 +32,47 @@ async function tokenFor(sub: string, email: string): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   return sign({ sub, email, iat: now, exp: now + 3600 }, DEFAULT_DEV_JWT_SECRET, 'HS256');
 }
+
+describe('isTrustedEmailClaim (audit M-1 + the 2026-07-28 SSO lockout)', () => {
+  it('accepts a Cognito-native user whose email IS verified', () => {
+    expect(isTrustedEmailClaim({ email_verified: true })).toBe(true);
+    expect(isTrustedEmailClaim({ email_verified: 'true' })).toBe(true);
+  });
+
+  it('accepts a FEDERATED identity without email_verified', () => {
+    // Cognito does not set email_verified for Entra-federated users. Requiring
+    // it shipped to production and locked out every SSO user — the upstream IdP
+    // is what authenticated them and asserted the address.
+    expect(
+      isTrustedEmailClaim({ identities: [{ providerName: 'EntraID', userId: 'abc' }] }),
+    ).toBe(true);
+    expect(isTrustedEmailClaim({ email_verified: false, identities: [{ providerName: 'EntraID' }] })).toBe(
+      true,
+    );
+  });
+
+  it('accepts identities delivered as a JSON string', () => {
+    expect(isTrustedEmailClaim({ identities: '[{"providerName":"EntraID"}]' })).toBe(true);
+  });
+
+  it('STILL rejects a self-signed-up user with an unverified email (the M-1 threat)', () => {
+    expect(isTrustedEmailClaim({ email_verified: false })).toBe(false);
+    expect(isTrustedEmailClaim({})).toBe(false);
+    expect(isTrustedEmailClaim({ identities: [] })).toBe(false);
+    expect(isTrustedEmailClaim({ identities: 'not-json' })).toBe(false);
+  });
+});
+
+describe('isFederatedIdentity', () => {
+  it('detects the Cognito identities claim in both shapes', () => {
+    expect(isFederatedIdentity({ identities: [{ providerName: 'X' }] })).toBe(true);
+    expect(isFederatedIdentity({ identities: '[{"providerName":"X"}]' })).toBe(true);
+  });
+  it('is false for a native user', () => {
+    expect(isFederatedIdentity({})).toBe(false);
+    expect(isFederatedIdentity({ identities: [] })).toBe(false);
+  });
+});
 
 describe('isVerifiedEmailClaim (audit M-1)', () => {
   it('accepts a boolean true and the string "true"', () => {

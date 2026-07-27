@@ -23,7 +23,14 @@ export function authMiddleware(
     let claims;
     try {
       claims = await deps.verifier.verify(token);
-    } catch {
+    } catch (err) {
+      // The CLIENT still gets an opaque 401 (no oracle), but the reason has to
+      // reach the operator: a blanket "Token verification failed" made a
+      // production lockout on 2026-07-28 far harder to diagnose than it should
+      // have been. Logs the reason only — never the token.
+      console.warn(
+        `[auth] token verification failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
       throw new ApiError(401, 'invalid_token', 'Token verification failed');
     }
 

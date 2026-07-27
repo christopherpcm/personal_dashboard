@@ -46,6 +46,51 @@ export function isVerifiedEmailClaim(raw: unknown): boolean {
   return raw === true || raw === 'true';
 }
 
+/**
+ * True when this ID token belongs to a FEDERATED identity (Entra ID via the
+ * Cognito OIDC/SAML provider) rather than a Cognito-native sign-up. Cognito
+ * populates the `identities` claim for exactly those users.
+ */
+export function isFederatedIdentity(payload: Record<string, unknown>): boolean {
+  const ids = payload['identities'];
+  if (Array.isArray(ids)) {
+    return ids.some(
+      (i) => typeof (i as { providerName?: unknown })?.providerName === 'string',
+    );
+  }
+  // Cognito sometimes serializes `identities` as a JSON string.
+  if (typeof ids === 'string' && ids.trim() !== '') {
+    try {
+      const parsed: unknown = JSON.parse(ids);
+      return Array.isArray(parsed) && parsed.length > 0;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * Is this token's email claim trustworthy enough to key identity and invite
+ * matching on?
+ *
+ * Two ways to qualify:
+ *  1. `email_verified` is true — a Cognito-native user who completed
+ *     verification.
+ *  2. The identity is FEDERATED — the upstream IdP (Entra ID) authenticated
+ *     the user and asserted the address. Cognito does NOT set email_verified
+ *     for federated users unless an attribute mapping explicitly provides it,
+ *     so requiring it here locks out every SSO user. (It did exactly that in
+ *     production on 2026-07-28.)
+ *
+ * This keeps the M-1 threat model intact. That finding was about invite
+ * hijacking by a SELF-SIGNED-UP user asserting someone else's address — i.e.
+ * precisely the non-federated case, which still requires email_verified.
+ */
+export function isTrustedEmailClaim(payload: Record<string, unknown>): boolean {
+  return isVerifiedEmailClaim(payload['email_verified']) || isFederatedIdentity(payload);
+}
+
 export class CognitoVerifier implements TokenVerifier {
   private readonly verifier;
 
@@ -64,13 +109,15 @@ export class CognitoVerifier implements TokenVerifier {
       throw new Error('ID token is missing the email claim');
     }
     // SECURITY: the email claim is the invite-matching key (acceptOpenInvites)
-    // and the identity fallback key (upsertUserFromClaims). An UNVERIFIED
-    // address lets whoever holds the token claim someone else's pending invite,
-    // so an unverified claim is not an identity we accept. Cognito emits
-    // email_verified as a boolean or the string "true" depending on how the
-    // attribute was mapped from the upstream IdP — accept both, reject the rest.
-    if (!isVerifiedEmailClaim(payload.email_verified)) {
-      throw new Error('ID token email claim is not verified (email_verified is not true)');
+    // and the identity fallback key (upsertUserFromClaims), so it has to be
+    // trustworthy — either Cognito-verified or asserted by a federated IdP.
+    // See isTrustedEmailClaim for why federated tokens qualify without
+    // email_verified.
+    if (!isTrustedEmailClaim(payload as unknown as Record<string, unknown>)) {
+      throw new Error(
+        'ID token email claim is not trusted: email_verified is not true and the ' +
+          'identity is not federated',
+      );
     }
     const role = extractRoleClaim(payload as unknown as Record<string, unknown>);
     return {
