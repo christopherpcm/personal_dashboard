@@ -42,9 +42,15 @@ ENV NODE_ENV=production \
     PORT=8080 \
     MIGRATIONS_DIR=/app/migrations \
     WEB_DIST_DIR=/app/public
-COPY --from=build /app/apps/api/dist ./dist
-COPY --from=build /app/packages/db/drizzle ./migrations
-COPY --from=build /app/apps/web/dist ./public
+# Ownership is set at COPY time so the running user can read the bundle but the
+# image contains nothing it can rewrite.
+COPY --from=build --chown=node:node /app/apps/api/dist ./dist
+COPY --from=build --chown=node:node /app/packages/db/drizzle ./migrations
+COPY --from=build --chown=node:node /app/apps/web/dist ./public
+# Drop root (audit finding M-8): the process handles untrusted input, so an RCE
+# should not begin with uid 0 in the container. `node` is the unprivileged user
+# the official image already ships. 8080 is unprivileged, so nothing else changes.
+USER node
 EXPOSE 8080
 # boot: advisory-locked drizzle migrate() runs inside the entrypoint (src/index.ts)
 CMD ["node", "dist/index.js"]

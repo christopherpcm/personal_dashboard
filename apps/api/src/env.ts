@@ -67,6 +67,13 @@ export interface ApiEnv {
   ses?: SesEnv;
   /** HMAC secret for unsubscribe/manage-notification links (email footers). */
   unsubscribeSecret?: string;
+  /**
+   * base64 32-byte AES-256-GCM key encrypting calendar OAuth tokens at rest
+   * (audit M-5). Unset => tokens stored as-is (a warning is logged). Generate
+   * with `openssl rand -base64 32`. Losing a key in use makes existing tokens
+   * unreadable — users would have to reconnect their calendars.
+   */
+  tokenEncryptionKey?: string;
 }
 
 /** Both id+secret must be present for a provider to be considered configured. */
@@ -138,6 +145,7 @@ export function loadEnv(env: NodeJS.ProcessEnv = process.env): ApiEnv {
     autoProvisionWorkspaceId: env.AUTO_PROVISION_WORKSPACE_ID ?? null,
     ...(ses ? { ses } : {}),
     ...(env.UNSUBSCRIBE_SECRET ? { unsubscribeSecret: env.UNSUBSCRIBE_SECRET } : {}),
+    ...(env.TOKEN_ENCRYPTION_KEY ? { tokenEncryptionKey: env.TOKEN_ENCRYPTION_KEY } : {}),
     calendarSync: {
       google: calendarCreds(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
       microsoft: calendarCreds(env.MS_CLIENT_ID, env.MS_CLIENT_SECRET),

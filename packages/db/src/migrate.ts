@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
+import { resolveSslOption } from './client';
 import type { SecretPasswordProvider } from './secretPassword';
 
 /** Fixed advisory-lock key for boot-time migrations ("FLOWTICK" -> arbitrary constant). */
@@ -27,9 +28,14 @@ export async function migrateWithLock(
   // lock/unlock pair MUST happen on the same connection the whole time. When a
   // passwordProvider is supplied, the boot-time migration connection is also
   // rotation-resilient (sources the password at connect time).
+  // TLS resolved the same way as the runtime pool (audit M-9) — this is the
+  // FIRST connection the process makes, so it must not be the one that leaks
+  // the password in cleartext.
+  const ssl = resolveSslOption(databaseUrl);
   const sql = postgres(databaseUrl, {
     max: 1,
     onnotice: () => undefined,
+    ...(ssl ? { ssl } : {}),
     ...(passwordProvider ? { password: () => passwordProvider.get() } : {}),
   });
   try {
