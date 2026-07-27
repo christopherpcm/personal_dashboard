@@ -176,7 +176,7 @@ describe.skipIf(!dbUrl)('auto-provisioning from an Entra role claim (integration
     };
   }
 
-  it('creates a membership with the claimed role on first authenticated request', async () => {
+  it('CAPS the claimed role at the default (member) — red-team RT-1', async () => {
     const adminClaims: TokenClaims = { sub: 'entra-admin', email: 'entra-admin@flowtick.dev' };
     const newPersonClaims: TokenClaims = {
       sub: 'entra-newperson',
@@ -210,7 +210,75 @@ describe.skipIf(!dbUrl)('auto-provisioning from an Entra role claim (integration
       (w) => w.id === workspaceId,
     );
     expect(membership).toBeDefined();
+    // `custom:role` is a user-writable Cognito attribute, so by default it
+    // cannot buy elevation — the claim asked for project_admin, it gets member.
+    expect(membership?.role).toBe('member');
+  });
+
+  it('honours the claimed role when the operator opts in via AUTO_PROVISION_MAX_ROLE', async () => {
+    const adminClaims: TokenClaims = { sub: 'entra-admin-3', email: 'entra-admin-3@flowtick.dev' };
+    const elevatedClaims: TokenClaims = {
+      sub: 'entra-elevated',
+      email: 'entra-elevated@flowtick.dev',
+      role: 'project_admin',
+    };
+    const verifier = stubVerifierFor({
+      'admin-token-3': adminClaims,
+      'elevated-token': elevatedClaims,
+    });
+
+    const bootServer = await startTestServer(dbUrl, { verifier });
+    servers.push(bootServer);
+    const wsRes = await api(bootServer.url, 'admin-token-3', 'POST', '/v1/workspaces', {
+      body: { name: 'Auto Provision OptIn WS' },
+    });
+    const workspaceId = wsRes.body.workspace.id as string;
+
+    const server = await startTestServer(dbUrl, {
+      verifier,
+      autoProvisionWorkspaceId: workspaceId,
+      autoProvisionMaxRole: 'project_admin',
+    });
+    servers.push(server);
+
+    const meRes = await api(server.url, 'elevated-token', 'GET', '/v1/me');
+    const membership = (meRes.body.workspaces as Array<{ id: string; role: string }>).find(
+      (w) => w.id === workspaceId,
+    );
     expect(membership?.role).toBe('project_admin');
+  });
+
+  it('still refuses global_admin when the cap is project_admin', async () => {
+    const adminClaims: TokenClaims = { sub: 'entra-admin-4', email: 'entra-admin-4@flowtick.dev' };
+    const takeoverClaims: TokenClaims = {
+      sub: 'entra-takeover',
+      email: 'entra-takeover@flowtick.dev',
+      role: 'global_admin',
+    };
+    const verifier = stubVerifierFor({
+      'admin-token-4': adminClaims,
+      'takeover-token': takeoverClaims,
+    });
+
+    const bootServer = await startTestServer(dbUrl, { verifier });
+    servers.push(bootServer);
+    const wsRes = await api(bootServer.url, 'admin-token-4', 'POST', '/v1/workspaces', {
+      body: { name: 'Auto Provision Takeover WS' },
+    });
+    const workspaceId = wsRes.body.workspace.id as string;
+
+    const server = await startTestServer(dbUrl, {
+      verifier,
+      autoProvisionWorkspaceId: workspaceId,
+      autoProvisionMaxRole: 'project_admin',
+    });
+    servers.push(server);
+
+    const meRes = await api(server.url, 'takeover-token', 'GET', '/v1/me');
+    const membership = (meRes.body.workspaces as Array<{ id: string; role: string }>).find(
+      (w) => w.id === workspaceId,
+    );
+    expect(membership?.role).toBe('project_admin'); // clamped, NOT global_admin
   });
 
   it('defaults to member when the token carries no role claim', async () => {

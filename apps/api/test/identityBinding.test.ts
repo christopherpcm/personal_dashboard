@@ -22,6 +22,7 @@ import {
   isTrustedEmailClaim,
   isVerifiedEmailClaim,
 } from '../src/auth/verifier';
+import { capAutoProvisionRole, parseMaxRole } from '../src/middleware/auth';
 import { api, devLogin, startTestServer } from './helpers';
 import type { RunningServer } from '../src/server';
 
@@ -171,5 +172,43 @@ describe.skipIf(!dbUrl)('identity binding (audit C-1)', () => {
     const attacker = await tokenFor('attacker-sub-invite', inviteeEmail);
     const res = await api(base, attacker, 'GET', '/v1/workspaces');
     expect(res.status).toBe(409);
+  });
+});
+
+/**
+ * Red-team finding RT-1: auto-provisioning trusted the token's `custom:role`
+ * claim outright. That attribute is Mutable in the pool with the app client's
+ * WriteAttributes unset, so it is self-assertable by any principal that can
+ * reach Cognito UpdateUserAttributes with an aws.cognito.signin.user.admin
+ * access token (the enabled SRP flow issues one). Public sign-up is off and
+ * federated hosted-UI tokens lack that scope, so it needs an admin-created
+ * native account — but a user-writable attribute must not be the only thing
+ * between someone and global_admin on first login.
+ */
+describe('capAutoProvisionRole (red-team RT-1)', () => {
+  it('defaults to member — a self-assertable claim buys nothing', () => {
+    expect(capAutoProvisionRole('global_admin')).toBe('member');
+    expect(capAutoProvisionRole('project_admin')).toBe('member');
+    expect(capAutoProvisionRole('member')).toBe('member');
+    expect(capAutoProvisionRole(undefined)).toBe('member');
+  });
+
+  it('honours an explicit operator opt-in, still clamping above it', () => {
+    expect(capAutoProvisionRole('global_admin', 'project_admin')).toBe('project_admin');
+    expect(capAutoProvisionRole('project_admin', 'project_admin')).toBe('project_admin');
+    expect(capAutoProvisionRole('member', 'project_admin')).toBe('member');
+    expect(capAutoProvisionRole('global_admin', 'global_admin')).toBe('global_admin');
+  });
+
+  it('never ELEVATES a lower claim to the cap', () => {
+    expect(capAutoProvisionRole('member', 'global_admin')).toBe('member');
+  });
+
+  it('parseMaxRole fails closed on junk', () => {
+    expect(parseMaxRole(undefined)).toBe('member');
+    expect(parseMaxRole('')).toBe('member');
+    expect(parseMaxRole('superuser')).toBe('member');
+    expect(parseMaxRole('GLOBAL_ADMIN')).toBe('member');
+    expect(parseMaxRole('global_admin')).toBe('global_admin');
   });
 });

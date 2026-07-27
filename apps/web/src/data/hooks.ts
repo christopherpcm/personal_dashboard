@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useDataSource } from './DataSourceContext';
+import { useWorkspaceStore } from '../store/workspaceStore';
 import type {
   CreateTaskInput,
   ListPatch,
@@ -9,6 +10,23 @@ import type {
 } from './TaskDataSource';
 import type { FilterRules, TaskView } from './types';
 
+/**
+ * Every query below hits a workspace-scoped endpoint, which 400s
+ * (`workspace_header_missing`) unless the api client can attach X-Workspace-Id.
+ * On a FRESH sign-in the workspace store is still empty when these mount — the
+ * id only lands once /v1/me resolves — so without this gate the first render
+ * fires a burst of header-less requests that all fail. They recover on refetch,
+ * which is why the UI still populates, but it is a wall of console errors that
+ * makes real problems hard to see. ProjectPage.tsx already guards this way; the
+ * shared hooks never did.
+ *
+ * (Returning visits looked fine because the store rehydrates synchronously from
+ * localStorage, so the id is present before the first request.)
+ */
+export function useWorkspaceReady(): boolean {
+  return useWorkspaceStore((s) => s.activeWorkspaceId !== null);
+}
+
 /** Stable key for a view so invalidation can target `['tasks']` broadly. */
 export function viewKey(view: TaskView): unknown[] {
   return ['tasks', view];
@@ -16,22 +34,26 @@ export function viewKey(view: TaskView): unknown[] {
 
 export function useTasks(view: TaskView) {
   const ds = useDataSource();
-  return useQuery({ queryKey: viewKey(view), queryFn: () => ds.getTasks(view) });
+  const ready = useWorkspaceReady();
+  return useQuery({ queryKey: viewKey(view), queryFn: () => ds.getTasks(view), enabled: ready });
 }
 
 /** Wave 3 "My Work" — assigned-to-me + dated personal tasks across projects. */
 export function useMyWork() {
   const ds = useDataSource();
-  return useQuery({ queryKey: ['tasks', 'mywork'], queryFn: () => ds.getMyWork() });
+  const ready = useWorkspaceReady();
+  return useQuery({ queryKey: ['tasks', 'mywork'], queryFn: () => ds.getMyWork(), enabled: ready });
 }
 
 /** Scheduled tasks within [fromIso, toIso] (calendar/timeline range view). */
 export function useTasksInRange(fromIso: string, toIso: string, enabled = true) {
   const ds = useDataSource();
+  const ready = useWorkspaceReady();
   return useQuery({
     queryKey: ['tasks', 'range', fromIso, toIso],
     queryFn: () => ds.getTasksInRange(fromIso, toIso),
-    enabled,
+    // caller's own gate AND workspace readiness — both must hold
+    enabled: ready && enabled,
   });
 }
 
@@ -46,32 +68,38 @@ export function useTask(id: string | null) {
 
 export function useLists() {
   const ds = useDataSource();
-  return useQuery({ queryKey: ['lists'], queryFn: () => ds.getLists() });
+  const ready = useWorkspaceReady();
+  return useQuery({ queryKey: ['lists'], queryFn: () => ds.getLists(), enabled: ready });
 }
 
 export function useFolders() {
   const ds = useDataSource();
-  return useQuery({ queryKey: ['folders'], queryFn: () => ds.getFolders() });
+  const ready = useWorkspaceReady();
+  return useQuery({ queryKey: ['folders'], queryFn: () => ds.getFolders(), enabled: ready });
 }
 
 export function useProjects() {
   const ds = useDataSource();
-  return useQuery({ queryKey: ['projects'], queryFn: () => ds.getProjects() });
+  const ready = useWorkspaceReady();
+  return useQuery({ queryKey: ['projects'], queryFn: () => ds.getProjects(), enabled: ready });
 }
 
 export function useTags() {
   const ds = useDataSource();
-  return useQuery({ queryKey: ['tags'], queryFn: () => ds.getTags() });
+  const ready = useWorkspaceReady();
+  return useQuery({ queryKey: ['tags'], queryFn: () => ds.getTags(), enabled: ready });
 }
 
 export function useFilters() {
   const ds = useDataSource();
-  return useQuery({ queryKey: ['filters'], queryFn: () => ds.getFilters() });
+  const ready = useWorkspaceReady();
+  return useQuery({ queryKey: ['filters'], queryFn: () => ds.getFilters(), enabled: ready });
 }
 
 export function useSidebarCounts() {
   const ds = useDataSource();
-  return useQuery({ queryKey: ['sidebarCounts'], queryFn: () => ds.getSidebarCounts() });
+  const ready = useWorkspaceReady();
+  return useQuery({ queryKey: ['sidebarCounts'], queryFn: () => ds.getSidebarCounts(), enabled: ready });
 }
 
 // ---------------------------------------------------------------------------

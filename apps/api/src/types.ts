@@ -35,6 +35,11 @@ export interface AppDeps {
   /** Workspace new Entra-authenticated users auto-join when they have no membership yet. */
   autoProvisionWorkspaceId: string | null;
   /**
+   * Highest role auto-provisioning may grant from the token's `custom:role`
+   * claim (red-team RT-1). Default 'member'.
+   */
+  autoProvisionMaxRole?: Role;
+  /**
    * Cognito config, when configured. Used to DERIVE the CSP connect-src
    * allowances the OIDC sign-in flow needs — see cognitoConnectSrc in app.ts.
    */

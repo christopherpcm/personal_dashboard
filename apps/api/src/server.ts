@@ -3,6 +3,7 @@ import {
   SSE_HEARTBEAT_MS,
   SSE_RETRY_MS,
   SSE_STREAM_MAX_MS,
+  type Role,
 } from '@flowtick/shared';
 import {
   createDb,
@@ -11,6 +12,7 @@ import {
   type SecretPasswordProvider,
 } from '@flowtick/db';
 import { createApp } from './app';
+import { parseMaxRole } from './middleware/auth';
 import { createVerifier, type TokenVerifier } from './auth/verifier';
 import { SseHub } from './sse/hub';
 import { TicketStore } from './sse/tickets';
@@ -26,6 +28,8 @@ export interface StartOptions {
   webDistDir: string;
   /** Workspace new Entra-authenticated users auto-join when they have no membership yet. */
   autoProvisionWorkspaceId?: string | null;
+  /** Cap on the role auto-provisioning may grant from a token claim (RT-1). */
+  autoProvisionMaxRole?: Role;
   /** Override for tests; defaults to env-driven Cognito/Dev verifier. */
   verifier?: TokenVerifier;
   cognito?: ApiEnv['cognito'];
@@ -82,6 +86,7 @@ export async function startApiServer(options: StartOptions): Promise<RunningServ
     devJwtSecret: options.devJwtSecret,
     webDistDir: options.webDistDir,
     autoProvisionWorkspaceId: options.autoProvisionWorkspaceId ?? null,
+    autoProvisionMaxRole: options.autoProvisionMaxRole ?? parseMaxRole(process.env.AUTO_PROVISION_MAX_ROLE),
     cognito: options.cognito ?? null,
     sse: {
       heartbeatMs: options.sse?.heartbeatMs ?? SSE_HEARTBEAT_MS,
