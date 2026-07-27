@@ -30,3 +30,19 @@ minimumReleaseAgeExclude:
   - hono@4.12.28
   - typescript-eslint@8.63.0
   - vitest@4.1.10
+
+# Dependency-audit exceptions (see docs/security-audit-2026-07-28.md).
+# Each entry MUST carry the reason it does not apply and what clears it —
+# an unexplained ignore is indistinguishable from an unnoticed vulnerability.
+auditConfig:
+  ignoreGhsas:
+    # react-router "RSC Mode CSRF Bypass" (high). Patched only in
+    # react-router@8, which requires React >=19.2.7; FlowTick is on React 18,
+    # so adopting it is a framework migration, not a patch bump.
+    # NOT APPLICABLE HERE: the advisory is specific to RSC / framework mode
+    # with server-side actions. FlowTick is a pure SPA — BrowserRouter in
+    # main.tsx, no createStaticHandler, no loaders/actions, no @react-router/dev
+    # (verified by grep across apps/web). There is no server-side action for a
+    # CSRF to reach.
+    # CLEARS WHEN: the app moves to React 19 and react-router 8.
+    - GHSA-qwww-vcr4-c8h2

@@ -260,6 +260,15 @@ export function collabRoutes(deps: AppDeps): Hono<AppEnv> {
     requireCan(c, 'task.dependencies.manage', ctx.resource());
     const predecessorId = assertUuid(c.req.param('predecessorId'), 'Dependency');
     const successorId = assertUuid(c.req.param('successorId'), 'Dependency');
+    // Audit L-1: confirm BOTH endpoints live in the project named in the path.
+    // Without this a member of project A could pass A's id in the path but task
+    // ids from project B and delete B's connector. The sibling POST handler
+    // already does exactly this check.
+    const [pred, succ] = await Promise.all([
+      ctx.scope.tasks.byId(ctx.project.id, predecessorId),
+      ctx.scope.tasks.byId(ctx.project.id, successorId),
+    ]);
+    if (!pred || !succ) throw new ApiError(404, 'not_found', 'Dependency not found');
     const removed = await ctx.scope.dependencies.remove(predecessorId, successorId);
     if (!removed) throw new ApiError(404, 'not_found', 'Dependency not found');
     await ctx.scope.activity.add({

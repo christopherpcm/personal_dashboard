@@ -1,6 +1,6 @@
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_DEV_JWT_SECRET } from '@flowtick/shared';
 
 export interface CognitoConfig {
   userPoolId: string;
@@ -76,6 +76,15 @@ export interface ApiEnv {
   tokenEncryptionKey?: string;
 }
 
+/**
+ * Ephemeral HS256 secret for the dev verifier when DEV_JWT_SECRET is unset
+ * (audit L-3). Set DEV_JWT_SECRET explicitly if you need tokens to survive a
+ * restart or to be shared across processes.
+ */
+function randomDevSecret(): string {
+  return randomBytes(32).toString('hex');
+}
+
 /** Both id+secret must be present for a provider to be considered configured. */
 function calendarCreds(
   id: string | undefined,
@@ -140,7 +149,13 @@ export function loadEnv(env: NodeJS.ProcessEnv = process.env): ApiEnv {
     isProd,
     appUrl,
     cognito,
-    devJwtSecret: env.DEV_JWT_SECRET ?? DEFAULT_DEV_JWT_SECRET,
+    // Audit L-3: fall back to a RANDOM per-process secret rather than the
+    // compiled-in constant. Production already hard-fails without Cognito and
+    // never registers /v1/dev/login, so this is defence in depth — but a dev
+    // instance reachable on a LAN was previously forgeable by anyone who had
+    // read the repo. Ephemeral means dev tokens don't survive a restart, which
+    // is the right trade for a dev-only credential.
+    devJwtSecret: env.DEV_JWT_SECRET ?? randomDevSecret(),
     webDistDir: env.WEB_DIST_DIR ? path.resolve(env.WEB_DIST_DIR) : defaultWebDist,
     autoProvisionWorkspaceId: env.AUTO_PROVISION_WORKSPACE_ID ?? null,
     ...(ses ? { ses } : {}),
