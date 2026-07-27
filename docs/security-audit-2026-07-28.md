@@ -471,7 +471,7 @@ not the repo, and a code-only review structurally could not have seen them.
 | RT-1 | High | Self-assertable `custom:role` claim → workspace admin | Mitigated in app (`AUTO_PROVISION_MAX_ROLE`); IdP hardening **pending** |
 | RT-2 | Medium | Workspace membership effectively irrevocable | Fixed |
 | RT-3 | Low | SSE authorized only at ticket issue (~110s stale window) | Fixed |
-| RT-4 | Low | SSE fans out ids for private personal tasks | Accepted, documented |
+| RT-4 | Low | SSE fans out ids for private personal tasks | Fixed |
 | RT-5 | Info | Cognito MFA off | Reported — org decision |
 
 ## RT-1 — a user-writable attribute stood between someone and global_admin
@@ -499,7 +499,12 @@ Auto-provisioning now clamps to `AUTO_PROVISION_MAX_ROLE`, set to
 no claim can mint a `global_admin`. Under-privileging fails safe — an admin can
 promote; over-privileging is a workspace takeover.
 
-**Still open — needs an operator with Cognito write access.** Remove
+**Still open — needs an operator with Cognito write access.**
+`deploy/harden-cognito.sh` does this safely (dry-run verified: the diff is
+exactly one field). It re-checks the all-federated precondition, snapshots for
+rollback, replays every field, refuses if more than `ExplicitAuthFlows` would
+change, verifies, and has a `--rollback`. Run it as:
+`AWS_PROFILE=production bash deploy/harden-cognito.sh`. It removes
 `ALLOW_USER_SRP_AUTH` and `ALLOW_USER_AUTH` from the app client (keep
 `ALLOW_REFRESH_TOKEN_AUTH`), which closes the escalation at its source. Nobody
 can use those flows today, so it is a no-op for real users. Two cautions:
@@ -535,11 +540,23 @@ candidates, digest recipients, stats rollups.
 without re-checking, so a user evicted mid-stream kept receiving events. The
 heartbeat now doubles as a re-auth tick, bounding it to ~25s.
 
-**RT-4 (accepted)** — `publishEvent` fans out to every workspace member, so a
-member learns the UUID and timing of a *private* personal task they cannot
-read. Payloads are ids-only and unreadable without visibility. Fixing it means
-per-user filtering in the realtime layer: a redesign with real regression risk
-for a metadata leak. Deliberately not rushed in.
+**RT-4 (fixed)** — `publishEvent` fanned out to every workspace member, so a
+member learned the UUID and timing of a *private* personal task, list, tag or
+notification they could not read, and a mention told the whole workspace that
+someone had been mentioned.
+
+`WsEvent` gained an optional `audienceUserId`, filtered at the single
+`writeEvent` chokepoint — which covers live frames and ring-buffer replay
+together, because both pass through it. Set for owner-scoped entities
+(personal-list tasks, lists, folders, tags, filters) and for notifications,
+where the recipient is known at the publish site. Deliberately NOT set for
+shared entities, so projects, sprints and board tasks still broadcast.
+
+This was initially deferred as too risky. The risk was over-scoping silently
+breaking realtime collaboration, so the tests pin both directions — a member
+must not see another's private task, and must still receive shared project and
+board-task events. Pinning the negative case is what made it safe to do; the
+change itself was never the hard part.
 
 **RT-5** — `MfaConfiguration: OFF`. Federated users inherit Entra's MFA, so
 this only bites if a native account is ever created — the same precondition as
