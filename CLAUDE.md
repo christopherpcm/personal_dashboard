@@ -41,6 +41,15 @@ AWS footprint is exactly **Cognito + App Runner + ECR** (runtime makes zero AWS 
   (today/next7/range + their sidebar counts) additionally require `assignee_id = me`
   for project tasks. Backend is the source of truth; frontend `can()` gating is UX only.
 - **Tags are personal** (owner-scoped) — never surface tag editing on project/shared UI.
+  The SHARED, project-scoped grouping is **`project_labels`** (Jira-Epic style, ONE per
+  task via `tasks.projectLabelId`, ON DELETE SET NULL). Board/backlog "board per label"
+  is a filter switcher over the one board. Manage = `project.labels.manage` (lead +
+  global_admin); assigning a label to a task only needs `canEditTask`. Don't conflate
+  the two concepts.
+- **Subtasks ARE tasks** — a `tasks` row with `parentTaskId` (single level only; the
+  old `subtasks`/`checklistItems` tables are gone). `assertValidParent` enforces
+  single-level + the same-home invariant. Children are excluded from top-level lists
+  and counts, except date-scoped views where a dated child shows standalone.
 - Every mutation publishes an SSE event (`publishEvent`) with ids-only payloads.
 - Errors use the envelope `{error:{code,message}}` on every non-2xx.
 - Zod-validate every payload; check `can(role, action, resource)` server-side.
