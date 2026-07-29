@@ -9,6 +9,7 @@ import { TemplatePicker } from '../../features/templates/TemplatePicker';
 import { DatePickerPopover } from '../../features/views/DatePickerPopover';
 import { parseQuickAdd } from '../../lib/quickadd/parse';
 import type { QuickAddToken } from '../../lib/quickadd/parse';
+import { allDayInstant } from '../../lib/dates';
 
 const TOKEN_ICON: Record<QuickAddToken['type'], ReactNode> = {
   date: <CalendarDays size={12} />,
@@ -81,7 +82,7 @@ export function QuickAdd({
       // No explicit or parsed date on a date-scoped view → due today, all-day.
       const fallbackDue =
         defaultDueToday && !pickedDue && !parsed.dueAt
-          ? { dueAt: startOfDay(new Date()).toISOString(), isAllDay: true }
+          ? { dueAt: allDayInstant(new Date()).toISOString(), isAllDay: true }
           : null;
 
       await createTask.mutateAsync({

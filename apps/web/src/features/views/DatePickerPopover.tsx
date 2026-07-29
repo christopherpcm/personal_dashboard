@@ -25,6 +25,7 @@ import {
   startOfMonth,
   startOfWeek,
 } from 'date-fns';
+import { allDayInstant } from '../../lib/dates';
 
 export interface DatePickerValue {
   dueAt?: string;
@@ -56,8 +57,10 @@ function composeIso(day: Date, time: string): { iso: string; isAllDay: boolean }
     d.setHours(h, m, 0, 0);
     return { iso: d.toISOString(), isAllDay: false };
   }
-  d.setHours(0, 0, 0, 0);
-  return { iso: d.toISOString(), isAllDay: true };
+  // All-day carries no clock reading, so anchor at noon UTC rather than the
+  // picker's local midnight — otherwise "due Fri" renders as Thu for a
+  // colleague in a western timezone. See allDayInstant.
+  return { iso: allDayInstant(d).toISOString(), isAllDay: true };
 }
 
 function MonthGrid({

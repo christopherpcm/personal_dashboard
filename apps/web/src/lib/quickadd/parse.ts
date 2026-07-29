@@ -1,6 +1,7 @@
 import * as chrono from 'chrono-node';
 
 import type { Priority } from '../../data/types';
+import { allDayInstant } from '../dates';
 
 /**
  * Natural-language quick-add parsing (plan.md §6.1):
@@ -150,7 +151,9 @@ export function parseQuickAdd(
     if (ignored.has(token.id)) continue;
     const date = result.start.date();
     isAllDay = !result.start.isCertain('hour');
-    dueAt = date.toISOString();
+    // "tomorrow" (no time) is an all-day date -> anchor at noon UTC so the
+    // calendar date is identical in every timezone.
+    dueAt = (isAllDay ? allDayInstant(date) : date).toISOString();
     token.label = fmtDue(date, isAllDay);
     tokens.push(token);
     break; // one due date

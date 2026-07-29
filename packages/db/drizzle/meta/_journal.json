@@ -50,6 +50,13 @@
       "when": 1785188934204,
       "tag": "0006_add_membership_removed_at",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1785188934205,
+      "tag": "0007_reanchor_all_day_due_dates",
+      "breakpoints": true
     }
   ]
 }
