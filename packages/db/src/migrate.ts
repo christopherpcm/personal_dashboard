@@ -50,3 +50,26 @@ export async function migrateWithLock(
     await sql.end();
   }
 }
+
+/**
+ * How many ALL-DAY tasks are still stored under the old author-local-midnight
+ * rule (i.e. not anchored at 12:00 UTC). Migration 0007 re-anchors them; this
+ * is the evidence channel for confirming it actually landed.
+ *
+ * The production database is private to the VPC, so the running app is the only
+ * thing that can see this — hence logging it at boot rather than querying from
+ * an operator machine. Returns null before the schema exists (fresh database).
+ */
+export async function countUnanchoredAllDay(sql: postgres.Sql): Promise<number | null> {
+  try {
+    const rows = await sql<{ n: number }[]>`
+      select count(*)::int as n
+      from tasks
+      where is_all_day
+        and due_at is not null
+        and (due_at at time zone 'UTC')::time <> '12:00:00'`;
+    return rows[0]?.n ?? 0;
+  } catch {
+    return null; // table not created yet
+  }
+}

@@ -4,7 +4,9 @@
  */
 import {
   configureTokenEncryption,
+  countUnanchoredAllDay,
   createSecretPasswordProvider,
+  createSql,
   migrateWithLock,
   type SecretPasswordProvider,
 } from '@flowtick/db';
@@ -40,9 +42,29 @@ async function main(): Promise<void> {
     console.log('[db] password source: DATABASE_URL');
   }
 
+  // Evidence for migration 0007's all-day re-anchor backfill. The production
+  // database is private to the VPC, so the app is the only vantage point from
+  // which the before/after can be observed at all — hence a boot log rather
+  // than an operator query. Never fails boot; purely observational.
+  const probe = createSql(
+    env.databaseUrl,
+    { max: 1 },
+    passwordProvider ? { passwordProvider } : {},
+  );
+  const unanchoredBefore = await countUnanchoredAllDay(probe).catch(() => null);
+
   console.log('[api] running migrations (advisory-locked)…');
   await migrateWithLock(env.databaseUrl, undefined, passwordProvider);
   console.log('[api] migrations up to date');
+
+  const unanchoredAfter = await countUnanchoredAllDay(probe).catch(() => null);
+  await probe.end({ timeout: 5 }).catch(() => undefined);
+  if (unanchoredBefore !== null || unanchoredAfter !== null) {
+    console.log(
+      `[api] all-day anchoring: ${unanchoredBefore ?? 'n/a'} unanchored before -> ` +
+        `${unanchoredAfter ?? 'n/a'} after (0 = every all-day date is timezone-stable)`,
+    );
+  }
 
   const server = await startApiServer({
     databaseUrl: env.databaseUrl,
