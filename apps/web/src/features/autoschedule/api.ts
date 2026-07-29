@@ -2,10 +2,11 @@
  * Thin `/v1` wrappers for the auto-scheduling endpoints. All go through the
  * shared apiFetch (auth + workspace header + envelope unwrap).
  */
+import { effectiveTimezone } from '../../lib/timezone';
 import { apiFetch } from '../../lib/api/client';
 import type { AutoSchedulePrefs, ScheduleProposalResult } from './types';
 
-const browserTz = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+const browserTz = (): string => effectiveTimezone();
 
 export async function getAutoSchedulePrefs(): Promise<AutoSchedulePrefs> {
   const res = await apiFetch<{ autoSchedule: AutoSchedulePrefs }>('/v1/me/prefs');

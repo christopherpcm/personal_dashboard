@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import { ApiError, apiFetch, configureApiClient, NetworkError } from '../lib/api/client';
 import { getActiveWorkspaceId, useWorkspaceStore } from '../store/workspaceStore';
+import { detectBrowserTimezone, setSavedTimezone } from '../lib/timezone';
 import type { AuthProvider, AuthSession } from './AuthProvider';
 import { isOidcConfigured } from './AuthProvider';
 import { DevAuth } from './DevAuth';
@@ -11,7 +12,7 @@ import { OidcAuth } from './OidcAuth';
 export type AuthStatus = 'loading' | 'signedOut' | 'signedIn';
 
 interface MeResponse {
-  user: { id: string; email: string; displayName: string };
+  user: { id: string; email: string; displayName: string; timezone?: string | null };
   workspaces: { id: string; name: string; role: string }[];
 }
 
@@ -57,6 +58,23 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
     try {
       const me = await apiFetch<MeResponse>('/v1/me', { skipWorkspaceHeader: true });
       setOffline(false);
+
+      // TIMEZONE: adopt the account's saved zone so every date view and the
+      // server-side digest agree, on every device. On a user's FIRST login there
+      // is none, so detect it from the browser and persist it silently — a
+      // modal asking "where are you?" is friction for something we can observe,
+      // and Settings lets them change it whenever they like.
+      setSavedTimezone(me.user.timezone ?? null);
+      if (!me.user.timezone) {
+        const detected = detectBrowserTimezone();
+        setSavedTimezone(detected);
+        // Best-effort: never block sign-in on this.
+        void apiFetch('/v1/me', {
+          method: 'PATCH',
+          body: { timezone: detected },
+          skipWorkspaceHeader: true,
+        }).catch(() => undefined);
+      }
       if (me.workspaces.length === 0) {
         setNeedsWorkspace(true);
       } else {

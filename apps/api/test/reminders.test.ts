@@ -307,10 +307,14 @@ describe.skipIf(!dbUrl)('reminders + dispatcher + digest (integration)', () => {
       where id = ${fx.member.id}
     `;
 
+    // These users have no users.timezone, so the digest evaluates them in UTC
+    // (the documented fallback). Build the clock in UTC terms too — using LOCAL
+    // setHours made this test depend on the machine's zone, which only passed
+    // before because the job read the server's local hour.
     const now = new Date();
-    now.setHours(12, 0, 0, 0); // past the default 8am send hour
+    now.setUTCHours(12, 0, 0, 0); // past the default 8am send hour, in UTC
     const todayDue = new Date(now);
-    todayDue.setHours(15, 0, 0, 0);
+    todayDue.setUTCHours(15, 0, 0, 0);
     const yesterday = new Date(now);
     yesterday.setDate(yesterday.getDate() - 1);
 

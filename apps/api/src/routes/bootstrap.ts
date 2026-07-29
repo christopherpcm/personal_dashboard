@@ -3,8 +3,13 @@
  * A brand-new user with zero memberships must be able to call these.
  */
 import { Hono } from 'hono';
-import { can, createWorkspaceInput } from '@flowtick/shared';
-import { createWorkspace, publishEvent, workspacesForUser } from '@flowtick/db';
+import { can, createWorkspaceInput, updateMeInput } from '@flowtick/shared';
+import {
+  createWorkspace,
+  publishEvent,
+  setUserTimezone,
+  workspacesForUser,
+} from '@flowtick/db';
 import { ApiError, parseBody } from '../errors';
 import type { AppDeps, AppEnv } from '../types';
 
@@ -25,6 +30,20 @@ export function bootstrapRoutes(deps: AppDeps): Hono<AppEnv> {
       },
       workspaces,
     });
+  });
+
+  // PATCH /v1/me — user-level settings (currently: timezone).
+  //
+  // Bootstrap-exempt ON PURPOSE: a brand-new user has no workspace yet, and the
+  // frontend saves their detected timezone during that very first /v1/me call.
+  // Putting this behind the workspace gate would 400 exactly when it matters.
+  app.patch('/me', async (c) => {
+    const input = await parseBody(c, updateMeInput);
+    const user = c.get('user');
+    if (input.timezone) {
+      await setUserTimezone(deps.db, user.id, input.timezone);
+    }
+    return c.json({ user: { id: user.id, timezone: input.timezone ?? user.timezone } });
   });
 
   // GET /v1/workspaces

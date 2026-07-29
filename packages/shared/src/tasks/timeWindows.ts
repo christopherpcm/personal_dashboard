@@ -155,3 +155,19 @@ export function reanchorAllDay(stored: Date, tz = 'UTC'): Date {
 export function allDayDateKey(stored: Date): string {
   return stored.toISOString().slice(0, 10);
 }
+
+/**
+ * Hour-of-day (0-23) that `at` falls on in `tz`. Needed by the daily-digest job
+ * to answer "is it 8am where this person is?" without a timezone database — the
+ * server's own clock is irrelevant to that question.
+ */
+export function hourInZone(tz: string, at: Date): number {
+  const hour = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz,
+    hour: '2-digit',
+    hour12: false,
+  }).format(at);
+  const n = Number(hour);
+  // Intl can render midnight as "24" in some locales/zones.
+  return Number.isFinite(n) ? n % 24 : 0;
+}

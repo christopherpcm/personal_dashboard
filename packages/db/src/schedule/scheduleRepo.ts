@@ -60,6 +60,17 @@ export async function mergeUserPrefs(
   return merged;
 }
 
+/** Persist the user's IANA timezone (users.timezone column). */
+export async function setUserTimezone(db: Db, userId: string, timezone: string): Promise<void> {
+  await db.update(users).set({ timezone, updatedAt: new Date() }).where(eq(users.id, userId));
+}
+
+/** Read a user's stored IANA timezone (null when never set). */
+export async function getUserTimezone(db: Db, userId: string): Promise<string | null> {
+  const rows = await db.select({ tz: users.timezone }).from(users).where(eq(users.id, userId)).limit(1);
+  return rows[0]?.tz ?? null;
+}
+
 function busyFromTimedTask(row: TaskRow, minBlockMinutes: number): BusyInterval | null {
   if (row.isAllDay) return null;
   const start = row.startAt?.getTime() ?? row.dueAt?.getTime() ?? null;

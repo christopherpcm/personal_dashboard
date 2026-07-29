@@ -16,6 +16,8 @@ export interface DigestCandidate {
   workspaceId: string;
   userId: string;
   digestHour: number;
+  /** IANA zone from users.timezone; null when the user has never set one. */
+  timezone: string | null;
 }
 
 export function digestHourFromPrefs(prefs: unknown): number {
@@ -35,6 +37,7 @@ export function digestRepo(db: Db) {
           workspaceId: memberships.workspaceId,
           userId: memberships.userId,
           prefs: users.prefs,
+          timezone: users.timezone,
         })
         .from(memberships)
         .innerJoin(users, eq(memberships.userId, users.id))
@@ -44,6 +47,9 @@ export function digestRepo(db: Db) {
         workspaceId: r.workspaceId,
         userId: r.userId,
         digestHour: digestHourFromPrefs(r.prefs),
+        // null => fall back to UTC at the call site (old behaviour) rather than
+        // guessing a zone for someone who has never told us where they are.
+        timezone: r.timezone,
       }));
     },
 

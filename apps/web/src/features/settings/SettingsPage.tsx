@@ -18,10 +18,18 @@ import {
   User,
   Users,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { useAuth } from '../../auth/AuthContext';
+import { apiFetch } from '../../lib/api/client';
+import {
+  allTimezones,
+  detectBrowserTimezone,
+  effectiveTimezone,
+  setSavedTimezone,
+  timezoneLabel,
+} from '../../lib/timezone';
 import { AutoScheduleSettings } from '../autoschedule/AutoScheduleSettings';
 import { CalendarSyncSettings } from '../calendarSync/CalendarSyncSettings';
 import { ResponsiveShell } from '../../components/layout/ResponsiveShell';
@@ -242,6 +250,71 @@ function AppLockSettings() {
 // Page
 // ---------------------------------------------------------------------------
 
+
+/**
+ * Timezone picker. The zone is a per-USER, cross-device setting (users.timezone)
+ * rather than "whatever this browser reports", because it decides which day
+ * "Today" means AND when the server sends the daily digest. A team can be spread
+ * across Kolkata, Santiago, Tokyo and Bogotá; each person needs their own.
+ */
+function TimezoneRow() {
+  const qc = useQueryClient();
+  const [tz, setTz] = useState(() => effectiveTimezone());
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const zones = useMemo(() => allTimezones(), []);
+  const detected = useMemo(() => detectBrowserTimezone(), []);
+
+  const save = async (next: string) => {
+    setTz(next);
+    setSaving(true);
+    setSaved(false);
+    try {
+      await apiFetch('/v1/me', {
+        method: 'PATCH',
+        body: { timezone: next },
+        skipWorkspaceHeader: true,
+      });
+      setSavedTimezone(next);
+      setSaved(true);
+      // Date-scoped views are computed server-side from `tz` — refetch them all
+      // so Today/Next-7 immediately reflect the new zone instead of going stale.
+      await qc.invalidateQueries();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Row
+      label="Time zone"
+      hint={
+        tz === detected
+          ? `Matches this device (${timezoneLabel(detected)}). Used for Today, Next 7 Days and your daily digest email.`
+          : `This device is ${timezoneLabel(detected)} — your account stays on ${timezoneLabel(tz)}.`
+      }
+    >
+      <div className="flex items-center gap-2">
+        {saving && <span className="text-xs text-faint">Saving…</span>}
+        {!saving && saved && <span className="text-xs text-accent">Saved</span>}
+        <select
+          value={tz}
+          onChange={(e) => void save(e.target.value)}
+          aria-label="Time zone"
+          disabled={saving}
+          className="h-8 max-w-52 rounded border border-border bg-canvas px-2 text-xs text-text focus:outline-none"
+        >
+          {zones.map((z) => (
+            <option key={z} value={z}>
+              {timezoneLabel(z)}
+            </option>
+          ))}
+        </select>
+      </div>
+    </Row>
+  );
+}
+
 export function SettingsPage() {
   const { session, provider } = useAuth();
   const prefs = usePrefs();
@@ -291,6 +364,7 @@ export function SettingsPage() {
                   Signed in
                 </span>
               </Row>
+              <TimezoneRow />
               <Row label="Workspace" hint="Switching re-scopes the whole app.">
                 <select
                   value={activeWorkspaceId ?? ''}

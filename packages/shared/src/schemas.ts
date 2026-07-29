@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidTimeZone } from './tasks/timeWindows';
 import { ROLES } from './permissions';
 
 // ---------------------------------------------------------------------------
@@ -159,3 +160,26 @@ export const devLoginInput = z.object({
   displayName: z.string().trim().min(1).max(120).optional(),
 });
 export type DevLoginInput = z.infer<typeof devLoginInput>;
+
+/**
+ * PATCH /v1/me — user-level identity settings. Deliberately BOOTSTRAP-EXEMPT
+ * (no X-Workspace-Id): a brand-new user has no workspace yet, and their
+ * timezone is a property of them, not of a workspace.
+ */
+export const updateMeInput = z
+  .object({
+    /**
+     * IANA zone, e.g. "Asia/Kolkata", "America/Santiago", "Asia/Tokyo". Stored
+     * on users.timezone (a column, not prefs jsonb) because background jobs —
+     * the daily digest above all — need "which day is it for this person"
+     * without unpacking JSON.
+     */
+    timezone: z
+      .string()
+      .min(1)
+      .max(64)
+      .refine((tz) => isValidTimeZone(tz), { message: 'Unknown IANA timezone' })
+      .optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: 'Empty patch' });
+export type UpdateMeInput = z.infer<typeof updateMeInput>;

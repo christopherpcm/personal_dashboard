@@ -1,3 +1,4 @@
+import { effectiveTimezone } from '../lib/timezone';
 import { ApiError, apiFetch } from '../lib/api/client';
 import type {
   CreateTaskInput,
@@ -23,7 +24,9 @@ import type {
  * the frontend view-model types (undefined instead of null).
  */
 
-const browserTz = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+// The user's SAVED zone when they have one, else the browser's — see
+// lib/timezone.ts. Named browserTz for continuity with existing call sites.
+const browserTz = (): string => effectiveTimezone();
 
 // ---------------------------------------------------------------------------
 // Wire types (what the API actually returns) + mappers

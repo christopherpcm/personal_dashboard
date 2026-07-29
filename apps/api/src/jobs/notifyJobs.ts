@@ -6,7 +6,8 @@
  *    second instance can never double-send; writes a notification row,
  *    publishes SSE `notification.created`, sends Web Push.
  *  - daily digest       — every 15 minutes; sends each user's "Plan your day"
- *    once per day at/after their prefs.digestHour (default 8, server-local).
+ *    once per day at/after their prefs.digestHour (default 8) IN THEIR OWN
+ *    timezone (users.timezone), falling back to UTC when unset.
  *  - iCal fetch         — hourly; parses subscriptions with node-ical into
  *    cached_events; fetch errors are stored on the row, never thrown.
  *
@@ -15,7 +16,12 @@
  */
 import cron, { type ScheduledTask } from 'node-cron';
 import ical from 'node-ical';
-import type { CachedCalendarEvent } from '@flowtick/shared';
+import {
+  hourInZone,
+  isValidTimeZone,
+  startOfDayUtc,
+  type CachedCalendarEvent,
+} from '@flowtick/shared';
 import {
   calendarSubsJobRepo,
   claimDueReminders,
@@ -123,14 +129,23 @@ export interface DigestResult {
 export async function runDailyDigest({ sql, db }: NotifyJobDeps, now = new Date()): Promise<DigestResult> {
   const repo = digestRepo(db);
   const appUrl = resolveAppUrl();
-  const dayStart = new Date(now);
-  dayStart.setHours(0, 0, 0, 0);
-  const dayEnd = new Date(dayStart);
-  dayEnd.setDate(dayEnd.getDate() + 1);
 
   let sent = 0;
   for (const cand of await repo.candidates()) {
-    if (now.getHours() < cand.digestHour) continue; // not yet their hour
+    // PER-USER TIMEZONE. This used to use the SERVER's clock — now.getHours()
+    // and setHours(0,0,0,0) — which meant digestHour:8 fired at 08:00 UTC:
+    // 1:30pm in Kolkata, 3am in New York, and the "due today" window was a UTC
+    // day rather than the recipient's. Both are now computed in the user's own
+    // zone. Users who have never set one fall back to UTC (previous behaviour)
+    // rather than being guessed at.
+    const tz = cand.timezone && isValidTimeZone(cand.timezone) ? cand.timezone : 'UTC';
+    const localHour = hourInZone(tz, now);
+    if (localHour < cand.digestHour) continue; // not yet their hour, where they are
+
+    // Their local day, expressed as UTC instants for the timestamptz comparison.
+    const dayStart = startOfDayUtc(tz, now, 0);
+    const dayEnd = startOfDayUtc(tz, now, 1);
+
     if (await repo.hasDigestSince(cand.workspaceId, cand.userId, dayStart)) continue;
     const counts = await repo.taskCounts(cand.workspaceId, cand.userId, dayStart, dayEnd);
     if (counts.dueToday === 0 && counts.overdue === 0) continue; // nothing to plan
