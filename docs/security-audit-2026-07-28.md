@@ -468,7 +468,7 @@ not the repo, and a code-only review structurally could not have seen them.
 
 | ID | Severity | Finding | Status |
 |---|---|---|---|
-| RT-1 | High | Self-assertable `custom:role` claim → workspace admin | Mitigated in app (`AUTO_PROVISION_MAX_ROLE`); IdP hardening **pending** |
+| RT-1 | High | Self-assertable `custom:role` claim → workspace admin | **Fixed** — app cap + IdP flows removed |
 | RT-2 | Medium | Workspace membership effectively irrevocable | Fixed |
 | RT-3 | Low | SSE authorized only at ticket issue (~110s stale window) | Fixed |
 | RT-4 | Low | SSE fans out ids for private personal tasks | Fixed |
@@ -499,12 +499,17 @@ Auto-provisioning now clamps to `AUTO_PROVISION_MAX_ROLE`, set to
 no claim can mint a `global_admin`. Under-privileging fails safe — an admin can
 promote; over-privileging is a workspace takeover.
 
-**Still open — needs an operator with Cognito write access.**
-`deploy/harden-cognito.sh` does this safely (dry-run verified: the diff is
-exactly one field). It re-checks the all-federated precondition, snapshots for
-rollback, replays every field, refuses if more than `ExplicitAuthFlows` would
-change, verifies, and has a `--rollback`. Run it as:
-`AWS_PROFILE=production bash deploy/harden-cognito.sh`. It removes
+**CLOSED at the source (2026-07-30).** `deploy/harden-cognito.sh` was run
+against production: `ExplicitAuthFlows` is now `["ALLOW_REFRESH_TOKEN_AUTH"]`
+alone, with callback URLs, OAuth flows, scopes and IdPs all intact, and the
+Entra sign-in chain verified working afterwards (FlowTick → Cognito → Entra).
+Because the hosted-UI OAuth flow never consults `ExplicitAuthFlows`, federated
+login was unaffected — as predicted.
+
+The escalation now requires an access token with
+`aws.cognito.signin.user.admin`, and no flow in this client can issue one. The
+app-side `AUTO_PROVISION_MAX_ROLE` cap remains as defence in depth. The script
+is idempotent and safe to re-run — it removes
 `ALLOW_USER_SRP_AUTH` and `ALLOW_USER_AUTH` from the app client (keep
 `ALLOW_REFRESH_TOKEN_AUTH`), which closes the escalation at its source. Nobody
 can use those flows today, so it is a no-op for real users. Two cautions:

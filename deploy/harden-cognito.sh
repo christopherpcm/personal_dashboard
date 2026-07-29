@@ -88,6 +88,9 @@ jq 'del(.UserPoolClient.LastModifiedDate, .UserPoolClient.CreationDate, .UserPoo
     | .ExplicitAuthFlows = ["ALLOW_REFRESH_TOKEN_AUTH"]' "$SNAP" > /tmp/cognito-update.json
 
 echo "    diff vs live:"
+# Exit codes: 0 = exactly one field changes (proceed), 3 = no change needed,
+# 1 = more than ExplicitAuthFlows would change (refuse).
+set +e
 python3 - "$SNAP" /tmp/cognito-update.json <<'PY'
 import json,sys
 before=json.load(open(sys.argv[1]))["UserPoolClient"]
@@ -99,10 +102,23 @@ for k in sorted(set(before)|set(after)):
     if before.get(k)!=after.get(k):
         changed+=1
         print(f"      {k}:\n        - {json.dumps(before.get(k))}\n        + {json.dumps(after.get(k))}")
-if changed==0: print("      (nothing to do — already hardened)")
-elif changed>1:
-    print("      REFUSING: more than ExplicitAuthFlows would change."); sys.exit(1)
+if changed==0:
+    print("      (no change needed — already hardened)")
+    sys.exit(3)
+if changed>1:
+    print("      REFUSING: more than ExplicitAuthFlows would change.")
+    sys.exit(1)
 PY
+DIFF_RC=$?
+set -e
+case "$DIFF_RC" in
+  0) ;;  # exactly one field differs — go ahead
+  # Idempotent no-op. Exit BEFORE applying: re-writing an identical config is a
+  # pointless mutation of production identity config, and printing "applied"
+  # after "nothing to do" is actively misleading.
+  3) echo "==> Already hardened — nothing applied."; exit 0 ;;
+  *) echo "==> ABORT: refusing to apply (see diff above)."; exit 1 ;;
+esac
 
 if [ "$DRY_RUN" = "1" ]; then
   echo "==> dry run — nothing applied. Payload: /tmp/cognito-update.json"
