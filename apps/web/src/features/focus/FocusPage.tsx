@@ -152,7 +152,7 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
               type="checkbox"
               checked={settings.soundEnabled}
               onChange={(e) => updateSettings({ soundEnabled: e.target.checked })}
-              className="accent-[#4772FA]"
+              className="accent-[#6366F1]"
             />
             Play sound at phase end
           </label>

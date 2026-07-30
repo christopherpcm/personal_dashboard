@@ -3,7 +3,7 @@
  *
  * Chart color system (validated with the dataviz palette checker against the
  * dark card surface #242424):
- * - single-series marks ride the app accent (#4772FA);
+ * - single-series marks ride the app accent (#6366F1);
  * - the 4-status CFD stack uses the CVD-validated set below in the exact
  *   stacking order done→review→in_progress→open (worst adjacent ΔE 41, all
  *   ≥3:1 on the surface);
@@ -17,7 +17,7 @@ import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
 // -- palette ---------------------------------------------------------------
 
 export const CHART = {
-  accent: '#4772FA',
+  accent: '#6366F1',
   amber: '#c98500',
   grid: 'var(--border)',
   tick: 'var(--text-muted)',

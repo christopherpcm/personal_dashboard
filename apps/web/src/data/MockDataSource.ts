@@ -33,11 +33,11 @@ const LISTS: List[] = [
   { id: 'inbox', name: 'Inbox', color: '#8A8A8A', isInbox: true, sortOrder: 0 },
   { id: 'l-test', name: 'test', color: '#D9534F', isInbox: false, sortOrder: 1 },
   { id: 'l-general', name: 'Genaral-Target', color: '#4CAF83', isInbox: false, sortOrder: 2 },
-  { id: 'l-technical', name: 'Technical-Target', color: '#4772FA', isInbox: false, sortOrder: 3 },
+  { id: 'l-technical', name: 'Technical-Target', color: '#6366F1', isInbox: false, sortOrder: 3 },
 ];
 
 const PROJECTS: Project[] = [
-  { id: 'p-web', name: 'FlowTick Web', key: 'WEB', color: '#4772FA' },
+  { id: 'p-web', name: 'FlowTick Web', key: 'WEB', color: '#6366F1' },
   { id: 'p-infra', name: 'Infra & Deploy', key: 'INFRA', color: '#4CAF83' },
 ];
 
@@ -168,7 +168,7 @@ function matchesView(t: Task, view: TaskView): boolean {
     case 'all':
       return true;
     case 'today':
-      // TickTick's Today includes overdue open tasks
+      // Today includes overdue open tasks
       return !isDone(t) && !!t.dueAt && isBefore(new Date(t.dueAt), endOfDay(now));
     case 'next7':
       return !isDone(t) && !!t.dueAt && isBefore(new Date(t.dueAt), endOfDay(addDays(now, 7)));

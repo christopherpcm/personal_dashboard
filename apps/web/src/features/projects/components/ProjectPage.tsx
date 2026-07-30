@@ -1,6 +1,6 @@
 /**
  * Project page (route /project/:projectId) — plan.md §7. Renders the four-zone
- * TickTick shell (rail | sidebar | project content | task panel) itself, since
+ * app shell (rail | sidebar | project content | task panel) itself, since
  * the shared AppShell/MainView run on the personal-task data source owned by a
  * sibling wave. Tabs: Board | Backlog. Subscribes to project/board/comment SSE
  * events for targeted invalidation (useProjectEvents).

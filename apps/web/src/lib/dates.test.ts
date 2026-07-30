@@ -135,7 +135,7 @@ describe('formatDue / dueKind for ALL-DAY tasks in far-Pacific zones', () => {
     expect(localWouldSay).toBe('2026-01-17'); // the trap
 
     // formatDue with isAllDay uses the UTC date, so it says the 16th.
-    // (Same-year dates omit the year — TickTick-style short label.)
+    // (Same-year dates omit the year — short label.)
     expect(formatDue(stored, new Date(2026, 5, 1), true)).toBe('16 Jan');
     // Across years the label carries it.
     expect(formatDue(stored, new Date(2027, 5, 1), true)).toBe('16 Jan 2026');

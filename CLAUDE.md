@@ -1,6 +1,6 @@
 # FlowTick — Claude Code project guide
 
-TickTick-style productivity + team project management app. **`plan.md` is the binding build
+Productivity + team project management app. **`plan.md` is the binding build
 spec** (architecture decisions marked [DECISION] — implement, don't re-litigate).
 `RESUME.md` tracks build state. Baseline: **402 tests green**, typecheck/lint/build clean.
 

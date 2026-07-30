@@ -81,7 +81,7 @@ export function SidebarTags() {
     <>
       <SectionHeader
         label="Tags"
-        onAdd={() => setDraft({ name: '', color: '#4772FA', parentTagId: '' })}
+        onAdd={() => setDraft({ name: '', color: '#6366F1', parentTagId: '' })}
         addLabel="Add tag"
       />
       {ordered.length === 0 && (

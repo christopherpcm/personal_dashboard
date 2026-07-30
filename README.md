@@ -1,6 +1,6 @@
 # FlowTick
 
-Internal productivity + project-management web app: TickTick-parity personal tasks
+Internal productivity + project-management web app: full-featured personal tasks
 **plus** team projects/sprints/KPIs. One container serves the React app, the `/v1` API,
 and live updates (SSE) on a single URL. Multi-tenant by workspace; AWS footprint is
 exactly **Cognito + App Runner + ECR**.

@@ -5,7 +5,7 @@ import type { FormEvent } from 'react';
 import { useAuth } from './AuthContext';
 
 /**
- * Minimal TickTick-dark login. DevAuth: email + display name. OidcAuth: a
+ * Minimal dark login. DevAuth: email + display name. OidcAuth: a
  * single "Continue with Cognito" button that starts the redirect.
  */
 export function LoginPage() {

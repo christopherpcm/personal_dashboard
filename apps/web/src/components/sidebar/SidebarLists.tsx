@@ -41,7 +41,7 @@ interface ListDraft {
   folderId: string;
 }
 
-const emptyDraft = (): ListDraft => ({ name: '', color: '#4772FA', emoji: '', folderId: '' });
+const emptyDraft = (): ListDraft => ({ name: '', color: '#6366F1', emoji: '', folderId: '' });
 
 function ListDialog({
   draft,

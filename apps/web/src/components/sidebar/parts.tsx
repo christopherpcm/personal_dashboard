@@ -149,7 +149,7 @@ export const LIST_COLORS = [
   '#D9534F',
   '#E8A33D',
   '#4CAF83',
-  '#4772FA',
+  '#6366F1',
   '#9B7ED9',
   '#5BC8D9',
   '#8A8A8A',

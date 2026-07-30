@@ -208,13 +208,13 @@ export function MainView({ view }: { view: TaskView }) {
     return out;
   }, [groups, collapsedGroups, viewId]);
 
-  // Quick-add targets the current list, otherwise Inbox (matches TickTick).
+  // Quick-add targets the current list, otherwise Inbox.
   const targetList =
     view.kind === 'list'
       ? (allLists.find((l) => l.id === view.listId) ?? null)
       : (allLists.find((l) => l.isInbox) ?? null);
   const showQuickAdd = view.kind !== 'completed' && view.kind !== 'trash' && mode === 'list';
-  // Adding from a tag view pre-applies that tag (TickTick behavior).
+  // Adding from a tag view pre-applies that tag.
   const defaultTagIds = view.kind === 'tag' ? [view.tagId] : [];
 
   const boardTasks = useMemo(() => uniqueTasks(visibleTasks), [visibleTasks]);

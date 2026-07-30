@@ -166,7 +166,7 @@ function DurationEditor({
   );
 }
 
-/** TickTick-style label on the header date button: "4 May" / "4 May 14:00". */
+/** Short label on the header date button: "4 May" / "4 May 14:00". */
 function dueLabel(task: Task): string {
   if (!task.dueAt) return 'Due date';
   const due = new Date(task.dueAt);

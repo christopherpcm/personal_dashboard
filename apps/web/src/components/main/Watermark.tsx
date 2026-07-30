@@ -1,4 +1,4 @@
-/** Faint notebook + pencil doodle shown in the empty right area (TickTick parity). */
+/** Faint notebook + pencil doodle shown in the empty right area. Original artwork. */
 export function Watermark() {
   return (
     <svg

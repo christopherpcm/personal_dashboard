@@ -381,7 +381,7 @@ export class ApiDataSource implements TaskDataSource {
       const res = await apiFetch<{
         projects: { id: string; name: string; key: string; color: string | null }[];
       }>('/v1/projects');
-      return res.projects.map((p) => ({ ...p, color: p.color ?? '#4772FA' }));
+      return res.projects.map((p) => ({ ...p, color: p.color ?? '#6366F1' }));
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) return [];
       throw err;

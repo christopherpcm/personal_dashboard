@@ -13,7 +13,7 @@ import type { Role } from '../permissions';
 import { canCreateProject } from '../permissions';
 import { Field, Modal, PrimaryButton, GhostButton, inputClass } from './ui';
 
-const PROJECT_COLORS = ['#4772FA', '#66996a', '#26A69A', '#B58A3D', '#7E57C2', '#EF6C99', '#D9534F'];
+const PROJECT_COLORS = ['#6366F1', '#66996a', '#26A69A', '#B58A3D', '#7E57C2', '#EF6C99', '#D9534F'];
 
 export function CreateProjectDialog({ onClose }: { onClose: () => void }) {
   const create = useCreateProject();

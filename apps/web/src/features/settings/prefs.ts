@@ -14,9 +14,13 @@ export interface AccentOption {
   soft: string;
 }
 
-/** TickTick blue first (the §10.2 default), then tasteful alternates. */
+/**
+ * Accent choices. Values come from the public Tailwind palette so their
+ * provenance is documented and they are not any competitor's brand colour.
+ * Indigo is the default (see index.css --accent).
+ */
 export const ACCENTS: AccentOption[] = [
-  { id: 'blue', name: 'TickTick Blue', accent: '#4772FA', hover: '#3A63E8', soft: '#23304F' },
+  { id: 'blue', name: 'Indigo', accent: '#6366F1', hover: '#4F46E5', soft: '#272449' },
   { id: 'teal', name: 'Teal', accent: '#14B8A6', hover: '#0D9488', soft: '#123B38' },
   { id: 'green', name: 'Green', accent: '#4CAF83', hover: '#3D9970', soft: '#1E3A2E' },
   { id: 'purple', name: 'Purple', accent: '#8B5CF6', hover: '#7C3AED', soft: '#2E2447' },
@@ -60,10 +64,10 @@ function load(): Prefs {
 
 const DEFAULT_ACCENT: AccentOption = {
   id: 'blue',
-  name: 'TickTick Blue',
-  accent: '#4772FA',
-  hover: '#3A63E8',
-  soft: '#23304F',
+  name: 'Indigo',
+  accent: '#6366F1',
+  hover: '#4F46E5',
+  soft: '#272449',
 };
 
 export function applyPrefs(prefs: Prefs = current): void {

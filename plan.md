@@ -8,8 +8,8 @@
 
 ## 0. Read-me-first (rules for Claude Code)
 
-- **Product:** a web-only, self-hosted, internal productivity + project-management tool. Personal task management (TickTick feature-parity) **plus** team project management (Projects, sprints, assignments, KPIs).
-- **No subscriptions, no tiers.** Every feature (all "free" + all "premium" TickTick features) is available to every user. Do **not** build billing, plan-gating, upgrade prompts, or Stripe/PayPal anything.
+- **Product:** a web-only, self-hosted, internal productivity + project-management tool. Comprehensive personal task management **plus** team project management (Projects, sprints, assignments, KPIs).
+- **No subscriptions, no tiers.** Every feature is available to every user. Do **not** build billing, plan-gating, upgrade prompts, or Stripe/PayPal anything.
 - **Multi-tenant by Workspace.** Data isolation is mandatory and enforced server-side on every request (see §5). Never trust the client for `workspaceId` scoping. Additionally, **personal data is private per user inside a workspace** (see §4 visibility model).
 - **Auth = AWS Cognito only.** A User Pool already exists; its IDs are provided via env vars. Do not build a custom login/password system. Do not store passwords. **The API accepts the Cognito ID token** (verified with `aws-jwt-verify` against the pool's public JWKS — no AWS credentials needed). The ID token carries `sub` + `email`, which we need for invite matching. This is a first-party internal app, so ID-token auth is acceptable. **[DECISION]**
 - **Compute = one AWS App Runner service running ONE container that serves EVERYTHING: the built React frontend (static files + SPA fallback), the `/v1` API, and the SSE stream — all on one HTTPS URL. [DECISION]** Why: App Runner's URL is HTTPS out of the box, which Cognito redirect URIs, PKCE (`crypto.subtle`), and Web Push all *require*; and same-origin means **no CORS anywhere**. App Runner is AWS's serverless-container service — no servers, VPC, ALB, or cluster to manage; give it an image, get back a managed HTTPS URL with TLS, health checks, and autoscaling. Min 1 instance (always warm — required for SSE + cron).
@@ -31,7 +31,7 @@
 
 ## 1. Goals (what "done" means for the whole product)
 
-**G1 — Personal productivity parity with TickTick.** A single user manages tasks, lists, tags, calendar, habits, Pomodoro focus, and productivity stats — matching TickTick's UX (three-column layout, quick-add with natural-language dates, drag-and-drop scheduling).
+**G1 — Complete personal productivity.** A single user manages tasks, lists, tags, calendar, habits, Pomodoro focus, and productivity stats, with a three-column layout, quick-add with natural-language dates, and drag-and-drop scheduling.
 
 **G2 — Team project management.** A `Project` is a shared workspace object where tasks are assigned to members, organized into **Sprints**, viewable as **Sprint Board (Kanban)**, **Sprint Calendar**, and **Task Timeline (Gantt-lite)**.
 
@@ -43,7 +43,7 @@
 
 **G6 — One container, one URL, everywhere.** The same image serves frontend + API + SSE: `docker compose up` locally, App Runner in prod. One-command local run (`pnpm dev`); one-command deploy (`pnpm deploy`).
 
-**G7 — UI matches TickTick exactly** — dark theme, blue accent, four-zone layout (icon rail + list sidebar + main content + detail panel), per §10.
+**G7 — Cohesive, dense, keyboard-friendly UI** — dark theme, indigo accent, four-zone layout (icon rail + list sidebar + main content + detail panel), per §10.
 
 ---
 
@@ -215,7 +215,7 @@ AWS CLI configured; Docker + Docker Compose. (That's all — no CDK libs.)
 
 ---
 
-## 6. Personal productivity features (TickTick parity)
+## 6. Personal productivity features
 
 **6.1 Tasks**
 - Quick-add with **natural-language parsing** (chrono-node): "Pay rent every 1st 9am !high #finance" → due + RRULE + priority + tag; highlight parsed tokens; allow revert.
@@ -322,9 +322,9 @@ Charts: Recharts. Matrices: CSS grid + color-scale cells.
 
 ## 10. UI/UX & design system — MATCH TICKTICK EXACTLY [DECISION]
 
-**Goal:** replicate TickTick's look and layout closely (dark theme, blue accent). **If reference screenshots are provided alongside this plan, match them pixel-close; otherwise the specs below are the source of truth** (they were extracted from those screenshots). Default and primary theme is **dark**. A light theme is a later nicety, not required for v1.
+**Goal:** a dense, calm, keyboard-friendly workspace in the idiom common to productivity tools (dark canvas, single accent colour, multi-pane layout). **The specs below are the source of truth.** Default and primary theme is **dark**; a light theme mirrors every token. Colour values are taken from the public Tailwind palette so their provenance is documented — do not substitute another product's brand colours.
 
-### 10.1 Four-zone layout (this is the exact TickTick structure)
+### 10.1 Four-zone layout
 1. **Icon rail** — far left, ~56–64px, darkest shade. Vertical app switchers, top group: **Tasks** (checkmark, default), **Calendar**, **Pomodoro** (circle/timer), **Focus/Habit** (clock), **Search**, **Habit tracker** (star/ribbon). Bottom group (pinned): **Sync**, **Notifications** (bell), **Help** (?). User avatar sits at the very top of the rail.
 2. **List sidebar** — ~260–300px, slightly lighter than the rail. Order top→bottom: **Today**, **Next 7 Days**, **Inbox** (each with a right-aligned count badge) → divider → **Lists** header (NO "used x/x" counter — unlimited, tiers removed) with lists + folders (folders expand/collapse, chevron on left; colored dot / red badge for priority/count on right) → **Filters** section (custom smart lists; empty-state helper text "Display tasks filtered by list, date, priority, tag, and more") → **Tags** section (empty-state helper "Categorize your tasks with tags. Quickly select a tag by typing #...") → divider → **Completed**, **Trash** pinned at bottom. Add the **Projects** section here too (below Lists) since Projects is our addition.
 3. **Main content** — the active view. Header row: hamburger + view title (e.g. "Today") on the left; on the right a row of icons — **Suggested/AI** (lightbulb), **Sort** (up-down arrows), **⋯ More**. Below header: the **quick-add bar** ("+ Add task to \"Inbox\"" placeholder). Then task groups with collapsible headers ("Overdue 7", "Completed 30") — each group header has a chevron + count; "Overdue" shows a blue **Postpone** action on the right. Task rows: circular checkbox (color = priority), title, right-aligned meta (list name + due date; overdue dates in **red**). A faint notebook/pencil watermark shows in the empty right area.
@@ -347,22 +347,22 @@ Charts: Recharts. Matrices: CSS grid + color-scale cells.
   --text-muted:   #8A8A8A;   /* secondary / meta */
   --text-faint:   #5C5C5C;   /* disabled / watermark */
 
-  /* Accent — TickTick blue */
-  --accent:       #4772FA;   /* active date, OK/primary buttons, active nav, links, Postpone */
-  --accent-hover: #3A63E8;
-  --accent-soft:  #23304F;   /* subtle accent-tinted backgrounds */
+  /* Accent — Tailwind indigo-500 */
+  --accent:       #6366F1;   /* active date, OK/primary buttons, active nav, links, Postpone */
+  --accent-hover: #4F46E5;
+  --accent-soft:  #272449;   /* subtle accent-tinted backgrounds */
 
-  /* Priority flags (exact TickTick) */
-  --p-high:       #D9534F;   /* red flag */
-  --p-med:        #E8A33D;   /* yellow/amber flag */
-  --p-low:        #4772FA;   /* blue flag */
+  /* Priority flags — Tailwind red-500 / amber-500 / indigo-500 */
+  --p-high:       #EF4444;   /* red flag */
+  --p-med:        #F59E0B;   /* amber flag */
+  --p-low:        #6366F1;   /* indigo flag */
   --p-none:       #8A8A8A;   /* outline flag */
 
   /* Status / semantic */
-  --overdue:      #E5484D;   /* overdue dates in red */
+  --overdue:      #EF4444;   /* overdue dates in red */
   --success:      #4CAF83;
-  --warning:      #E8A33D;
-  --danger:       #D9534F;
+  --warning:      #F59E0B;
+  --danger:       #EF4444;
 
   --radius:       8px;
   --shadow:       0 8px 28px rgba(0,0,0,.45);   /* popover shadow */
@@ -381,8 +381,8 @@ Tasks on the calendar render as **left-border-accented bars** with a muted trans
 - **Checkboxes:** circular; colored ring by priority; filled check when done; completed rows dimmed/strikethrough.
 
 ### 10.5 Typography & spacing
-- UI font: system stack / Inter, matching TickTick's clean sans. Task titles ~14–15px, meta ~12–13px muted. Comfortable row height (~40px). 4px spacing scale. Minimal borders — rely on background-shade layering (rail < sidebar < canvas < surface) rather than lines.
-- Use the **frontend-design** skill for fidelity, but the target is deliberately "looks like TickTick," not a novel aesthetic.
+- UI font: system stack / Inter. Task titles ~14–15px, meta ~12–13px muted. Comfortable row height (~40px). 4px spacing scale. Minimal borders — rely on background-shade layering (rail < sidebar < canvas < surface) rather than lines.
+- Use the **frontend-design** skill for craft and consistency. The target is a clean, dense, original workspace aesthetic — not a reproduction of any specific product.
 
 > Note: any "Premium only / Upgrade Now" banners visible in reference screenshots must **NOT** be reproduced — all features are free for everyone (tiers removed).
 
@@ -563,4 +563,4 @@ CI pipeline green end-to-end (OIDC → build → push → deploy); Playwright sm
 - No subscription/billing code anywhere.
 - Data layer is plain Postgres via Drizzle — hosted DB is a `DATABASE_URL` swap.
 - Lint/typecheck/tests pass; 80% coverage on logic packages.
-- UI matches TickTick's four-zone dark layout + blue accent (§10); no Premium/Upgrade banners anywhere.
+- UI follows the four-zone dark layout + indigo accent (§10); no Premium/Upgrade banners anywhere.

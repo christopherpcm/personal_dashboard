@@ -43,7 +43,7 @@ describe.skipIf(!dbUrl)('tasks (integration)', () => {
     inboxId = lists.body.lists.find((l: { isInbox: boolean }) => l.isInbox).id;
     const created = await api(base, tokenA, 'POST', '/v1/lists', {
       workspaceId: ws,
-      body: { name: 'Work', color: '#4772FA' },
+      body: { name: 'Work', color: '#6366F1' },
     });
     workListId = created.body.list.id;
   });

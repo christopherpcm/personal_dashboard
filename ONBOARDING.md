@@ -3,7 +3,7 @@
 Welcome. This gets you from clone to productive (and to deploy) in ~15 minutes.
 
 ## 1. What you're looking at
-A TickTick-style productivity app + team project management (boards, sprints, KPIs),
+A productivity app + team project management (boards, sprints, KPIs),
 built as a pnpm monorepo and shipped as ONE container that serves the React frontend,
 the `/v1` hono API, and SSE live updates on a single URL.
 

@@ -1,5 +1,5 @@
 /**
- * Full-page Calendar (route /calendar, fix #1). Renders the four-zone TickTick
+ * Full-page Calendar (route /calendar, fix #1). Renders the four-zone
  * shell (rail | sidebar | calendar main | task detail) and drops the existing
  * CalendarView in full-height. Month/Week/Day/Agenda switching and click-to-
  * open-task come from CalendarView; clicking an entry selects the task, which

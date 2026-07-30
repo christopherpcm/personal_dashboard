@@ -11,7 +11,7 @@ functionally overlapping with subtasks.
 
 The ask: subtasks should be full tasks (priority, assignee, due date, status),
 visible in the main views, grouped under their parent with collapse/expand,
-matching a TickTick/Jira-style presentation.
+matching an epic/sub-issue style presentation.
 
 ## Decision: subtasks are tasks
 

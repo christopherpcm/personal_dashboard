@@ -158,7 +158,7 @@ describe.skipIf(!dbUrl)('lists/folders/tags/filters (integration)', () => {
     it('nested CRUD; same-name create returns the existing tag', async () => {
       const parent = await api(base, tokenA, 'POST', '/v1/tags', {
         workspaceId: ws,
-        body: { name: 'work', color: '#4772FA' },
+        body: { name: 'work', color: '#6366F1' },
       });
       expect(parent.status).toBe(201);
       const child = await api(base, tokenA, 'POST', '/v1/tags', {

@@ -22,7 +22,7 @@ export function dueKind(dueAtIso: string, now = new Date(), isAllDay = false): D
   return due < startOfDay(now) ? 'overdue' : 'future';
 }
 
-/** TickTick-style short due label: "4 May", "Today", "Tomorrow", "19 May 2025". */
+/** Short due label: "4 May", "Today", "Tomorrow", "19 May 2025". */
 export function formatDue(dueAtIso: string, now = new Date(), isAllDay = false): string {
   const due = isAllDay ? allDayLocalDate(dueAtIso) : new Date(dueAtIso);
   if (isSameDay(due, now)) return 'Today';

@@ -166,7 +166,7 @@ export function HabitDialog({
             type="checkbox"
             checked={goalEnabled}
             onChange={(e) => setGoalEnabled(e.target.checked)}
-            className="accent-[#4772FA]"
+            className="accent-[#6366F1]"
           />
           Quantity goal
         </label>

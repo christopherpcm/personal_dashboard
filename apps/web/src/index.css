@@ -18,30 +18,31 @@
   --text-muted: #8a8a8a; /* secondary / meta */
   --text-faint: #5c5c5c; /* disabled / watermark */
 
-  /* Accent — TickTick blue */
-  --accent: #4772fa; /* active date, OK/primary buttons, active nav, links, Postpone */
-  --accent-hover: #3a63e8;
-  --accent-soft: #23304f; /* subtle accent-tinted backgrounds */
+  /* Accent — Tailwind indigo-500/600. Deliberately a documented value from a
+     public open-source palette rather than any competitor's brand colour. */
+  --accent: #6366f1; /* active date, OK/primary buttons, active nav, links, Postpone */
+  --accent-hover: #4f46e5;
+  --accent-soft: #272449; /* subtle accent-tinted backgrounds */
 
-  /* Priority flags (exact TickTick) */
-  --p-high: #d9534f; /* red flag */
-  --p-med: #e8a33d; /* yellow/amber flag */
-  --p-low: #4772fa; /* blue flag */
+  /* Priority flags — Tailwind red-500 / amber-500 / indigo-500 */
+  --p-high: #ef4444; /* red flag */
+  --p-med: #f59e0b; /* amber flag */
+  --p-low: #6366f1; /* indigo flag */
   --p-none: #8a8a8a; /* outline flag */
 
   /* Status / semantic */
-  --overdue: #e5484d; /* overdue dates in red */
+  --overdue: #ef4444; /* overdue dates in red */
   --success: #4caf83;
-  --warning: #e8a33d;
-  --danger: #d9534f;
+  --warning: #f59e0b;
+  --danger: #ef4444;
 
   --radius: 8px;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.45); /* popover shadow */
 }
 
-/* Light theme — clean TickTick-style light palette. Mirrors every variable in
-   the dark block above. Layered near-white surfaces (rail darkest → sidebar →
-   canvas → white surface), dark text, SAME blue accent. */
+/* Light theme — clean near-white palette mirroring every variable in the dark
+   block above. Layered surfaces (rail darkest → sidebar → canvas → white
+   surface), dark text, SAME indigo accent. */
 :root[data-theme='light'] {
   /* Surfaces — near-white, layered */
   --rail-bg: #e8e8ea; /* icon rail (darkest) */
@@ -57,15 +58,15 @@
   --text-muted: #6b6d72; /* secondary / meta */
   --text-faint: #a2a4aa; /* disabled / watermark */
 
-  /* Accent — SAME TickTick blue */
-  --accent: #4772fa; /* active date, OK/primary buttons, active nav, links, Postpone */
-  --accent-hover: #3a63e8;
-  --accent-soft: #e6ecfe; /* subtle accent-tinted backgrounds */
+  /* Accent — SAME indigo as dark */
+  --accent: #6366f1; /* active date, OK/primary buttons, active nav, links, Postpone */
+  --accent-hover: #4f46e5;
+  --accent-soft: #eef2ff; /* subtle accent-tinted backgrounds */
 
   /* Priority flags — tuned to read on light */
   --p-high: #d1453b; /* red flag */
   --p-med: #c77f1a; /* amber flag */
-  --p-low: #4772fa; /* blue flag */
+  --p-low: #6366f1; /* blue flag */
   --p-none: #9a9aa0; /* outline flag */
 
   /* Status / semantic */
@@ -112,7 +113,7 @@ body {
   }
 }
 
-/* Thin dark scrollbars like TickTick */
+/* Thin dark scrollbars */
 * {
   scrollbar-width: thin;
   scrollbar-color: #3a3a3a transparent;

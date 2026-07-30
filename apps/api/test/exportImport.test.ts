@@ -55,7 +55,7 @@ describe.skipIf(!dbUrl)('export / import (integration)', () => {
     // fixture: a list, tags, tasks with satellites, a habit
     const list = await api(base, token, 'POST', '/v1/lists', {
       workspaceId: ws,
-      body: { name: 'Work', color: '#4772FA', emoji: '💼' },
+      body: { name: 'Work', color: '#6366F1', emoji: '💼' },
     });
     const listId = list.body.list.id as string;
     const tagA = await api(base, token, 'POST', '/v1/tags', {

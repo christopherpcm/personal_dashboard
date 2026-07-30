@@ -108,7 +108,7 @@ export async function seed(db: Db, opts: { force?: boolean } = {}): Promise<Seed
       key: 'WEB',
       description: 'Demo project seeded for local development.',
       leadUserId: alice.id,
-      color: '#4772FA',
+      color: '#6366F1',
     })
     .returning();
   const project = projectRows[0];

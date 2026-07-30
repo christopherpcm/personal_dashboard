@@ -68,7 +68,7 @@ export function taskColor(task: Task, lists: List[]): string {
     const l = lists.find((x) => x.id === task.listId);
     if (l?.color) return l.color;
   }
-  return '#4772FA';
+  return '#6366F1';
 }
 
 /** Apply a sort mode without mutating the input array. */
