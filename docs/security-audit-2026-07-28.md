@@ -438,7 +438,14 @@ Worth recording, because both are easy to reintroduce:
    TLS. The same trap applies to IPv4-mapped forms, which `new URL()`
    normalizes to hex (`[::ffff:a9fe:a9fe]`).
 
-### The one open exception
+### The one open exception — CLOSED 2026-07-30
+React 19 + react-router 8 landed, so `pnpm audit --prod` reports "No known
+vulnerabilities found" and the `auditConfig.ignoreGhsas` block has been deleted
+rather than left as a stale ignore. Every installed UI library already declared
+React 19 support, and the migration cost exactly one type fix (the `useRef`
+nullability change). Original context below.
+
+### The former exception
 `GHSA-qwww-vcr4-c8h2` (react-router, high) is recorded in
 `pnpm-workspace.yaml` under `auditConfig.ignoreGhsas` with its justification.
 The v6 line was never patched for the open-redirect->XSS (6.30.5 does not
@@ -455,7 +462,7 @@ own merits.
   entirely (M-3 bounds the blast radius; it does not eliminate the exposure).
 - **ECR enhanced scanning** (Inspector) — covers the `node:22-slim` OS layer,
   which `pnpm audit` cannot see. An AWS console/IaC change, not a code change.
-- **React 19 + react-router 8**, which clears the exception above.
+- ~~React 19 + react-router 8~~ — done 2026-07-30; exception removed.
 
 ---
 
