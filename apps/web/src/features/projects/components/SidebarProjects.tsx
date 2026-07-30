@@ -5,7 +5,7 @@
  */
 import { FolderKanban, Plus } from 'lucide-react';
 import { useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink } from 'react-router';
 
 import { ApiError } from '../../../lib/api/client';
 import { useCreateProject, useProjectList, useWorkspaceRole } from '../hooks';

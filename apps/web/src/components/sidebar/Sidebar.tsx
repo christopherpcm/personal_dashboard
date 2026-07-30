@@ -9,7 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink } from 'react-router';
 
 import { useSidebarCounts } from '../../data/hooks';
 import { SidebarProjects } from '../../features/projects/components/SidebarProjects';

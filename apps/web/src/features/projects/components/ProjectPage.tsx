@@ -6,7 +6,7 @@
  * events for targeted invalidation (useProjectEvents).
  */
 import { useMemo, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router';
 
 import { FullScreenDetail } from '../../../components/layout/FullScreenDetail';
 import { ResponsiveShell } from '../../../components/layout/ResponsiveShell';

@@ -1,6 +1,6 @@
 import { CalendarDays, Check, FolderKanban, Medal, Timer } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 
 import { NotificationsBell } from '../../features/notifications/NotificationsBell';
 import { SearchRailButton } from '../../features/palette/SearchRailButton';

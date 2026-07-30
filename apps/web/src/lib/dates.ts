@@ -2,15 +2,29 @@ import { format, isSameDay, isSameYear, isTomorrow, startOfDay } from 'date-fns'
 
 export type DueKind = 'overdue' | 'today' | 'future';
 
-export function dueKind(dueAtIso: string, now = new Date()): DueKind {
-  const due = new Date(dueAtIso);
+/**
+ * The calendar date an ALL-DAY task represents, as a LOCAL Date object.
+ *
+ * All-day dates are stored anchored at noon UTC, so the authoritative calendar
+ * date is the UTC one. Reading it in UTC and rebuilding a local Date makes the
+ * date exact in EVERY zone — including UTC+12…+14 (Auckland, Fiji, Kiritimati),
+ * where formatting the raw instant locally would land a day late.
+ */
+function allDayLocalDate(dueAtIso: string): Date {
+  const d = new Date(dueAtIso);
+  return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+/** Pass `isAllDay` so the date is read in UTC rather than the viewer's zone. */
+export function dueKind(dueAtIso: string, now = new Date(), isAllDay = false): DueKind {
+  const due = isAllDay ? allDayLocalDate(dueAtIso) : new Date(dueAtIso);
   if (isSameDay(due, now)) return 'today';
   return due < startOfDay(now) ? 'overdue' : 'future';
 }
 
 /** TickTick-style short due label: "4 May", "Today", "Tomorrow", "19 May 2025". */
-export function formatDue(dueAtIso: string, now = new Date()): string {
-  const due = new Date(dueAtIso);
+export function formatDue(dueAtIso: string, now = new Date(), isAllDay = false): string {
+  const due = isAllDay ? allDayLocalDate(dueAtIso) : new Date(dueAtIso);
   if (isSameDay(due, now)) return 'Today';
   if (isTomorrow(due)) return 'Tomorrow';
   return isSameYear(due, now) ? format(due, 'd MMM') : format(due, 'd MMM yyyy');
@@ -64,9 +78,5 @@ export function allDayInstant(picked: Date): Date {
  * instant in UTC, so it never shifts with the viewer's zone.
  */
 export function formatAllDay(dueAtIso: string): string {
-  const d = new Date(dueAtIso);
-  return format(
-    new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
-    'd MMM yyyy',
-  );
+  return format(allDayLocalDate(dueAtIso), 'd MMM yyyy');
 }

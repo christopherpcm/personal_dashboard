@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink } from 'react-router';
 
 /** Shared primitives for the sidebar section components (Wave 1). */
 
@@ -32,7 +32,7 @@ export function SidebarRow({
       <span className="text-muted">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {actions && (
-        <span className="hidden items-center gap-1 group-hover:flex">{actions}</span>
+        <span className="flex items-center gap-1 [@media(hover:hover)]:hidden [@media(hover:hover)]:group-hover:flex">{actions}</span>
       )}
       {colorDot && (
         <span className="h-2 w-2 shrink-0 rounded-full group-hover:hidden" style={{ background: colorDot }} />
@@ -58,7 +58,14 @@ export function SectionHeader({
   return (
     <div className="group mt-4 flex h-7 items-center gap-1.5 px-2.5 text-xs font-medium text-muted">
       <span className="flex-1">{label}</span>
-      <span className="hidden items-center gap-1.5 group-hover:flex">
+      {/*
+        MOBILE BUG FIX: this used to be `hidden group-hover:flex`, which needs a
+        mouse. On a phone or tablet there IS no hover, so the Add-list and
+        Add-folder buttons could never be revealed and there was no other way to
+        create either (only the command palette, which nobody would guess).
+        `flex` by default, hidden only where hover actually exists.
+      */}
+      <span className="flex items-center gap-1.5 [@media(hover:hover)]:hidden [@media(hover:hover)]:group-hover:flex">
         {extraActions}
         {onAdd && (
           <button

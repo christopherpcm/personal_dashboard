@@ -6,7 +6,7 @@
  */
 import { Check, ChevronDown, Play, Plus, SquareCheckBig, Trash2, Users } from 'lucide-react';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import { ApiError } from '../../../lib/api/client';
 import { useDeleteProject, useDeleteSprint, useStartSprint } from '../hooks';

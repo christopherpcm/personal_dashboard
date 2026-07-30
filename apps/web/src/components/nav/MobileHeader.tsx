@@ -6,7 +6,7 @@
  * Mounted by ResponsiveShell; desktop keeps the IconRail instead.
  */
 import { Menu } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router';
 
 import { NotificationsBell } from '../../features/notifications/NotificationsBell';
 import { SearchRailButton } from '../../features/palette/SearchRailButton';

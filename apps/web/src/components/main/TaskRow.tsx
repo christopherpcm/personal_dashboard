@@ -24,7 +24,7 @@ function projectChipStyle(color: string): { background: string; color: string } 
 function dueClass(task: Task): string {
   if (!task.dueAt) return 'text-faint';
   if (task.status === 'done' || task.status === 'wontdo') return 'text-faint';
-  switch (dueKind(task.dueAt)) {
+  switch (dueKind(task.dueAt, undefined, task.isAllDay)) {
     case 'overdue':
       return 'text-overdue';
     case 'today':
@@ -213,7 +213,7 @@ export function TaskRow({
             listName && <span className={done ? 'text-faint' : 'text-muted'}>{listName}</span>
           ))}
         {!hideDetails && task.dueAt && (
-          <span className={dueClass(task)}>{formatDue(task.dueAt)}</span>
+          <span className={dueClass(task)}>{formatDue(task.dueAt, undefined, task.isAllDay)}</span>
         )}
         {trashMode && (
           <button

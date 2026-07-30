@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import { Sheet } from '../../components/ui/Sheet';
 import { useCreateList, useCreateTask, useLists, useProjects } from '../../data/hooks';

@@ -145,7 +145,7 @@ function MatrixCard({ task, onOpen }: { task: Task; onOpen: (id: string) => void
         <Check size={9} strokeWidth={3} className="text-transparent" />
       </button>
       <span className="min-w-0 flex-1 truncate text-[13px] text-text">{task.title}</span>
-      {task.dueAt && <span className="shrink-0 text-[11px] text-muted">{formatDue(task.dueAt)}</span>}
+      {task.dueAt && <span className="shrink-0 text-[11px] text-muted">{formatDue(task.dueAt, undefined, task.isAllDay)}</span>}
     </div>
   );
 }

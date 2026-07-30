@@ -9,7 +9,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Check, FolderKanban, LogOut, Plus, Settings } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import { useAuth } from '../../auth/AuthContext';
 import { Sheet } from '../../components/ui/Sheet';
@@ -261,7 +261,10 @@ function PanelShell({
   children,
 }: {
   isPhone: boolean;
-  panelRef: RefObject<HTMLDivElement>;
+  // React 19: useRef<T>(null) yields RefObject<T | null> rather than
+  // RefObject<T>, so the prop has to admit the null the ref genuinely holds
+  // before mount. Widening here beats casting at the call site.
+  panelRef: RefObject<HTMLDivElement | null>;
   onClose: () => void;
   children: ReactNode;
 }) {

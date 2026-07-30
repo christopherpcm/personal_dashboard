@@ -7,7 +7,7 @@
  */
 import { LayoutGrid, Plus } from 'lucide-react';
 import { useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink } from 'react-router';
 
 import { WorkspaceSwitcher } from '../../../components/sidebar/WorkspaceSwitcher';
 import { useProjectList, useWorkspaceRole } from '../hooks';

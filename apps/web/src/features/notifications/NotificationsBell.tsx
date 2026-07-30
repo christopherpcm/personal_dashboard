@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AtSign, Bell, CalendarClock, Check, Settings, Sun, UserPlus } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import { Sheet } from '../../components/ui/Sheet';
 import { useFocusTrap } from '../../lib/a11y/focusTrap';

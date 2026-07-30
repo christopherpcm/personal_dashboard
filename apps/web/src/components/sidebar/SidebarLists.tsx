@@ -5,10 +5,11 @@ import {
   FolderPlus,
   List as ListIcon,
   Pencil,
+  Plus,
   Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import {
   useCreateFolder,
@@ -237,7 +238,19 @@ export function SidebarLists() {
                 </span>
                 <FolderIcon size={15} className="text-muted" />
                 <span className="min-w-0 flex-1 truncate text-left">{f.name}</span>
-                <span className="hidden items-center gap-1 group-hover:flex">
+                <span className="flex items-center gap-1 [@media(hover:hover)]:hidden [@media(hover:hover)]:group-hover:flex">
+                  {/*
+                    The missing obvious action. A folder's only hover actions
+                    were Rename and Delete, so there was no way to put a list
+                    INTO it from the folder itself — you had to open Add List and
+                    find the folder in a dropdown. This pre-selects the folder.
+                  */}
+                  <RowActionButton
+                    label={`Add a list to ${f.name}`}
+                    onClick={() => setDialog({ ...emptyDraft(), folderId: f.id })}
+                  >
+                    <Plus size={13} />
+                  </RowActionButton>
                   <RowActionButton
                     label={`Rename ${f.name}`}
                     onClick={() => setFolderPrompt({ id: f.id, name: f.name })}
@@ -257,6 +270,17 @@ export function SidebarLists() {
                   </RowActionButton>
                 </span>
               </button>
+              {!collapsed && contained.length === 0 && (
+                /* An empty folder used to render as a bare chevron + name with
+                   nothing under it, which reads as broken rather than empty. */
+                <button
+                  onClick={() => setDialog({ ...emptyDraft(), folderId: f.id })}
+                  className="ml-4 flex h-8 w-full items-center gap-2 rounded px-2.5 text-left text-xs text-faint hover:bg-surface-hover hover:text-muted"
+                >
+                  <Plus size={13} />
+                  No lists yet — add one
+                </button>
+              )}
               {!collapsed && contained.map((l) => listRow(l, true))}
             </div>
           );

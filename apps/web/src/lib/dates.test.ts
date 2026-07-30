@@ -13,7 +13,7 @@
  * THURSDAY in America/New_York — "due Friday" arriving as Thursday.
  */
 import { describe, expect, it } from 'vitest';
-import { ALL_DAY_ANCHOR_UTC_HOUR, allDayInstant, formatAllDay } from './dates';
+import { ALL_DAY_ANCHOR_UTC_HOUR, allDayInstant, dueKind, formatAllDay, formatDue } from './dates';
 
 const NY = 'America/New_York';
 const IN = 'Asia/Kolkata';
@@ -113,5 +113,49 @@ describe('TIMED tasks were already correct (guard against regression)', () => {
       hour12: false,
     }).format(july);
     expect(inIndia).toBe('21:30'); // 9:30 PM, not 10:30 — the offset changed
+  });
+});
+
+describe('formatDue / dueKind for ALL-DAY tasks in far-Pacific zones', () => {
+  /**
+   * With TZ forced to a UTC+13 zone, formatting a noon-UTC anchor locally lands
+   * a day late. Passing isAllDay makes the renderer read the date in UTC, which
+   * is exact everywhere — this is what closes the last gap in the noon scheme.
+   */
+  const stored = allDayInstant(new Date(2026, 0, 16)).toISOString(); // 16 Jan 12:00Z
+
+  it('reads the stored calendar date, not the local one', () => {
+    // Simulate a viewer whose local rendering of the instant is 17 Jan.
+    const localWouldSay = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Pacific/Auckland',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date(stored));
+    expect(localWouldSay).toBe('2026-01-17'); // the trap
+
+    // formatDue with isAllDay uses the UTC date, so it says the 16th.
+    // (Same-year dates omit the year — TickTick-style short label.)
+    expect(formatDue(stored, new Date(2026, 5, 1), true)).toBe('16 Jan');
+    // Across years the label carries it.
+    expect(formatDue(stored, new Date(2027, 5, 1), true)).toBe('16 Jan 2026');
+  });
+
+  it('classifies an all-day task due "today" correctly', () => {
+    const today = new Date(2026, 0, 16, 23, 30); // late evening local
+    const todayAllDay = allDayInstant(new Date(2026, 0, 16)).toISOString();
+    expect(dueKind(todayAllDay, today, true)).toBe('today');
+    expect(formatDue(todayAllDay, today, true)).toBe('Today');
+  });
+
+  it('still treats a past all-day date as overdue', () => {
+    const now = new Date(2026, 0, 20, 9, 0);
+    expect(dueKind(allDayInstant(new Date(2026, 0, 16)).toISOString(), now, true)).toBe('overdue');
+  });
+
+  it('leaves TIMED tasks on local-time semantics', () => {
+    // 2026-01-16T23:00Z — a timed task keeps being rendered in local time.
+    const timed = '2026-01-16T23:00:00.000Z';
+    expect(dueKind(timed, new Date('2026-01-16T23:30:00Z'), false)).toBe('today');
   });
 });

@@ -91,7 +91,7 @@ function KanbanCard({
       {(listName || task.dueAt) && (
         <div className="mt-1.5 flex items-center gap-2 pl-6 text-[11px] text-muted">
           {listName && <span>{listName}</span>}
-          {task.dueAt && <span className="text-faint">{formatDue(task.dueAt)}</span>}
+          {task.dueAt && <span className="text-faint">{formatDue(task.dueAt, undefined, task.isAllDay)}</span>}
         </div>
       )}
     </div>

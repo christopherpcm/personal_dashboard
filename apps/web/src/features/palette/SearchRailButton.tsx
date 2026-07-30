@@ -5,7 +5,7 @@
  */
 import { Command as CommandIcon, MessageSquare, Search } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import { useFocusTrap } from '../../lib/a11y/focusTrap';
 import { useUiStore } from '../../store/uiStore';
