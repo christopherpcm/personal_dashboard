@@ -285,17 +285,27 @@ export function DatePickerPopover({
         align === 'right' ? 'right-0' : 'left-0'
       }`}
     >
-      {/* tabs Date | Duration */}
+      {/*
+        Tabs. The second one used to read "Duration", which is actively
+        misleading: `durationMinutes` is a DIFFERENT field (how long the work
+        takes, used by auto-scheduling). Start dates lived behind that label and
+        were therefore undiscoverable — you had to already know to click it.
+        "Date range" says what it does.
+      */}
       <div className="flex gap-1 px-3 pt-2.5">
-        {(['date', 'duration'] as const).map((t) => (
+        {([
+          ['date', 'Due date'],
+          ['duration', 'Date range'],
+        ] as const).map(([t, label]) => (
           <button
             key={t}
             onClick={() => setTab(t)}
-            className={`rounded px-2.5 py-1 text-xs font-medium capitalize ${
+            title={t === 'duration' ? 'Give the task a start date as well as a due date' : undefined}
+            className={`rounded px-2.5 py-1 text-xs font-medium ${
               tab === t ? 'bg-selected text-text' : 'text-muted hover:text-text'
             }`}
           >
-            {t}
+            {label}
           </button>
         ))}
       </div>
@@ -314,6 +324,22 @@ export function DatePickerPopover({
           </button>
         ))}
       </div>
+
+      {/* Discoverability: an explicit door into the range mode from the due-date
+          tab. Without this you can only find start dates by trying the tabs. */}
+      {tab === 'date' && !start && (
+        <div className="px-3 pb-1">
+          <button
+            onClick={() => {
+              setTab('duration');
+              setPickingStart(true);
+            }}
+            className="text-xs text-muted underline decoration-dotted hover:text-accent"
+          >
+            + Add a start date
+          </button>
+        </div>
+      )}
 
       {/* duration hint / range chips */}
       {tab === 'duration' && (

@@ -155,12 +155,21 @@ function timeAgo(iso: string): string {
   return new Date(iso).toLocaleDateString();
 }
 
-function dueLabel(dueAt: string | null): string {
-  if (!dueAt) return 'Set date';
-  const d = new Date(dueAt);
-  const day = format(d, 'd MMM');
-  const hasTime = d.getHours() !== 0 || d.getMinutes() !== 0;
-  return hasTime ? `${day} ${format(d, 'HH:mm')}` : day;
+/**
+ * Label for the date button. Shows a RANGE when the task has a start date, so a
+ * multi-day project task reads as "12 Jan → 16 Jan" instead of collapsing to its
+ * due date and hiding the fact that it spans time at all.
+ */
+function dueLabel(dueAt: string | null, startAt: string | null = null): string {
+  if (!dueAt && !startAt) return 'Set date';
+  const fmt = (iso: string): string => {
+    const d = new Date(iso);
+    const day = format(d, 'd MMM');
+    const hasTime = d.getHours() !== 0 || d.getMinutes() !== 0;
+    return hasTime ? `${day} ${format(d, 'HH:mm')}` : day;
+  };
+  if (startAt && dueAt) return `${fmt(startAt)} → ${fmt(dueAt)}`;
+  return fmt((dueAt ?? startAt) as string);
 }
 
 export function BoardTaskPanel({
@@ -370,7 +379,7 @@ export function BoardTaskPanel({
                   }`}
                 >
                   <CalendarIcon size={13} className="shrink-0" />
-                  {dueLabel(task.dueAt)}
+                  {dueLabel(task.dueAt, task.startAt)}
                 </button>
                 {datePickerOpen && mayEdit && (
                   <DatePickerPopover

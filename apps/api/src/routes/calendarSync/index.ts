@@ -22,7 +22,7 @@ import {
   type CalendarSyncResultDto,
   type CalendarSyncStatusDto,
 } from '@flowtick/shared';
-import { calendarAccountsRepo, type CalendarAccountRow } from '@flowtick/db';
+import { isTokenEncryptionEnabled, calendarAccountsRepo, type CalendarAccountRow } from '@flowtick/db';
 import { ApiError } from '../../errors';
 import { assertUuid } from '../projects/context';
 import {
@@ -78,6 +78,20 @@ export function calendarSyncRoutes(deps: AppDeps): Hono<AppEnv> {
     const creds = getProviderCreds(provider);
     if (!creds) {
       throw new ApiError(404, 'not_found', `${provider} calendar sync is not configured`);
+    }
+    // Connecting a calendar mints a LONG-LIVED refresh token for someone's
+    // Google/Outlook account and stores it in our database. Without
+    // TOKEN_ENCRYPTION_KEY that is written in PLAINTEXT (see tokenCrypto.ts) —
+    // a third-party credential at rest, readable by any database read. Refuse
+    // the connection outright in production rather than warning into a log
+    // nobody reads. Dev is left alone so local testing still works.
+    if (deps.isProd && !isTokenEncryptionEnabled()) {
+      throw new ApiError(
+        503,
+        'internal',
+        'Calendar sync is unavailable: the server has no TOKEN_ENCRYPTION_KEY, so ' +
+          'provider tokens cannot be stored securely. Ask an administrator to set it.',
+      );
     }
     const state = oauthStateStore.issue(c.get('user').id, c.get('workspaceId'), provider);
     const authorizeUrl = getAdapter(provider).authorizeUrl({
