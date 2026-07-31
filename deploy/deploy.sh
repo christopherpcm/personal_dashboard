@@ -52,7 +52,11 @@ echo "==> 4/5 Build container + network configuration from $ENV_FILE"
 # /flowtick/<key>) and referenced by ARN; everything else stays plain config.
 # Set SKIP_SECRET_SYNC=1 to reference existing secrets without rewriting their
 # values (e.g. when they are rotated out of band).
-SENSITIVE_KEYS="DATABASE_URL VAPID_PRIVATE_KEY GOOGLE_CLIENT_SECRET MS_CLIENT_SECRET UNSUBSCRIBE_SECRET"
+# TOKEN_ENCRYPTION_KEY belongs here above all: it DECRYPTS the stored
+# Google/Outlook refresh tokens. Shipping it as a plaintext task-definition
+# env var would put the key and the ciphertext within one
+# ecs:DescribeTaskDefinition call of each other, which is no encryption at all.
+SENSITIVE_KEYS="DATABASE_URL VAPID_PRIVATE_KEY GOOGLE_CLIENT_SECRET MS_CLIENT_SECRET UNSUBSCRIBE_SECRET TOKEN_ENCRYPTION_KEY"
 
 is_sensitive() {
   case " $SENSITIVE_KEYS " in *" $1 "*) return 0 ;; *) return 1 ;; esac
@@ -106,7 +110,7 @@ if [ "$(jq -r 'length' <<<"$SECRET_ENTRIES")" != "0" ]; then
     echo "       BEFORE touching the running service. Grant iam:PutRolePolicy or attach the policy manually."
     exit 1
   fi
-  echo "    execution role $EXEC_ROLE_NAME can read ${#SENSITIVE_KEYS} secret(s)"
+  echo "    execution role $EXEC_ROLE_NAME can read $(jq -r 'length' <<<"$SECRET_ENTRIES") secret(s)"
 fi
 
 PRIMARY_CONTAINER=$(jq -n --arg image "$ECR_URI:$GIT_SHA" --argjson port "$CONTAINER_PORT" \
