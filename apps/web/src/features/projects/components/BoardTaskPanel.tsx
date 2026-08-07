@@ -36,6 +36,7 @@ import {
   useCreateProjectTask,
   useProjectLabels,
   useProjectTask,
+  useSetProjectTaskAssignees,
   useUpdateProjectTask,
 } from '../hooks';
 import type { ProjectPermCtx, TaskPermCtx } from '../permissions';
@@ -201,6 +202,7 @@ export function BoardTaskPanel({
   const { data: labels } = useProjectLabels(projectId);
   const update = useUpdateProjectTask(projectId);
   const assign = useAssignProjectTask(projectId);
+  const setAssignees = useSetProjectTaskAssignees(projectId);
   const createComment = useCreateComment(taskId);
   const createTask = useCreateProjectTask(projectId);
 
@@ -223,7 +225,7 @@ export function BoardTaskPanel({
         role: perm.role,
         isLead: perm.isLead,
         isMember: perm.isMember,
-        isAssignee: currentUserId != null && task.assigneeId === currentUserId,
+        isAssignee: currentUserId != null && task.assigneeIds.includes(currentUserId),
         isCreator: currentUserId != null && task.createdBy === currentUserId,
       }
     : null;
@@ -350,20 +352,30 @@ export function BoardTaskPanel({
                   })()}
               </div>
             </Row>
-            <Row label="Assignee">
+            <Row label="Assignees">
               <div className="flex items-center gap-2">
                 <span className="text-sm text-muted">
-                  {task.assigneeId
-                    ? (members.find((m) => m.userId === task.assigneeId)
-                        ? memberLabel(members.find((m) => m.userId === task.assigneeId)!)
-                        : 'Assigned')
-                    : 'Unassigned'}
+                  {task.assigneeIds.length === 0
+                    ? 'Unassigned'
+                    : task.assigneeIds
+                        .map((id) => {
+                          const m = members.find((mm) => mm.userId === id);
+                          return m ? memberLabel(m) : 'Assigned';
+                        })
+                        .join(', ')}
                 </span>
                 <AssigneePicker
                   members={members}
-                  assigneeId={task.assigneeId}
+                  assigneeIds={task.assigneeIds}
+                  primaryAssigneeId={task.assigneeId}
                   disabled={!mayAssign}
-                  onChange={(id) => assign.mutate({ taskId, assigneeId: id })}
+                  onToggle={(userId) => {
+                    const next = task.assigneeIds.includes(userId)
+                      ? task.assigneeIds.filter((id) => id !== userId)
+                      : [...task.assigneeIds, userId];
+                    setAssignees.mutate({ taskId, assigneeIds: next });
+                  }}
+                  onMakePrimary={(userId) => assign.mutate({ taskId, assigneeId: userId })}
                   size={22}
                 />
               </div>

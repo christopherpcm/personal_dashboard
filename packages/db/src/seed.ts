@@ -7,7 +7,16 @@ import { v4 as uuidv4 } from 'uuid';
 import type { Db } from './client';
 import { devSubForEmail } from './dev-identity';
 import { acceptOpenInvites, createWorkspace, upsertUserFromClaims } from './bootstrap';
-import { invites, lists, projectMembers, projects, sprints, tasks, workspaces } from './schema';
+import {
+  invites,
+  lists,
+  projectMembers,
+  projects,
+  sprints,
+  taskAssignees,
+  tasks,
+  workspaces,
+} from './schema';
 import { and, eq } from 'drizzle-orm';
 
 export const SEED_USERS = {
@@ -134,42 +143,54 @@ export async function seed(db: Db, opts: { force?: boolean } = {}): Promise<Seed
   const sprint = sprintRows[0];
   if (!sprint) throw new Error('seed: sprint insert failed');
 
-  await db.insert(tasks).values([
-    {
-      workspaceId: workspace.id,
-      projectId: project.id,
-      sprintId: sprint.id,
-      title: 'Design landing page',
-      status: 'in_progress',
-      priority: 'high',
-      assigneeId: alice.id,
-      estimatePoints: 3,
-      sortOrder: 1,
-      createdBy: alice.id,
-    },
-    {
-      workspaceId: workspace.id,
-      projectId: project.id,
-      sprintId: sprint.id,
-      title: 'Set up CI pipeline',
-      status: 'open',
-      priority: 'med',
-      assigneeId: bob.id,
-      estimatePoints: 2,
-      sortOrder: 2,
-      createdBy: alice.id,
-    },
-    {
-      workspaceId: workspace.id,
-      projectId: project.id,
-      sprintId: sprint.id,
-      title: 'Write API docs',
-      status: 'open',
-      priority: 'low',
-      sortOrder: 3,
-      createdBy: alice.id,
-    },
-  ]);
+  const seededTasks = await db
+    .insert(tasks)
+    .values([
+      {
+        workspaceId: workspace.id,
+        projectId: project.id,
+        sprintId: sprint.id,
+        title: 'Design landing page',
+        status: 'in_progress',
+        priority: 'high',
+        assigneeId: alice.id,
+        estimatePoints: 3,
+        sortOrder: 1,
+        createdBy: alice.id,
+      },
+      {
+        workspaceId: workspace.id,
+        projectId: project.id,
+        sprintId: sprint.id,
+        title: 'Set up CI pipeline',
+        status: 'open',
+        priority: 'med',
+        assigneeId: bob.id,
+        estimatePoints: 2,
+        sortOrder: 2,
+        createdBy: alice.id,
+      },
+      {
+        workspaceId: workspace.id,
+        projectId: project.id,
+        sprintId: sprint.id,
+        title: 'Write API docs',
+        status: 'open',
+        priority: 'low',
+        sortOrder: 3,
+        createdBy: alice.id,
+      },
+    ])
+    .returning();
+
+  // Keep the task_assignees invariant: primary assignee is always a member
+  // of the full assignee set (see projectsDb.ts setPrimaryAssignee).
+  const assigneeRows = seededTasks
+    .filter((t) => t.assigneeId)
+    .map((t) => ({ taskId: t.id, userId: t.assigneeId as string, workspaceId: workspace.id }));
+  if (assigneeRows.length > 0) {
+    await db.insert(taskAssignees).values(assigneeRows);
+  }
 
   return { seeded: true, workspaceId: workspace.id };
 }

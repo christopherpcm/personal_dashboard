@@ -20,8 +20,10 @@ import {
   YAxis,
 } from 'recharts';
 
-import { useBacklog } from '../projects/hooks';
-import type { ApiSprint, ProjectMember } from '../projects/types';
+import { useBacklog, useProjectLabels } from '../projects/hooks';
+import { filterTasksByLabel, type LabelFilter } from '../projects/components/LabelSwitcher';
+import { LabelDot, labelColorOf } from '../projects/components/ui';
+import type { ApiSprint, ProjectLabel, ProjectMember, ProjectTask } from '../projects/types';
 import { useProjectKpis, useRefreshStats, type KpiRange } from './api';
 import type { ProjectKpis } from './types';
 import { AssigneeStatusHeatmap, EffortImpactMatrix, RaciMatrix } from './matrices';
@@ -244,6 +246,104 @@ function WipBars({ kpis, members }: { kpis: ProjectKpis; members: ProjectMember[
 }
 
 // ---------------------------------------------------------------------------
+// Per-label ("subproject") progress — client-side rollup, no sprint required.
+// See docs/superpowers/specs/2026-08-04-label-progress-design.md.
+// ---------------------------------------------------------------------------
+
+interface LabelProgressRow {
+  /** Label id, or the 'unlabeled' sentinel — both are valid LabelFilter values. */
+  key: LabelFilter;
+  name: string;
+  color: string | null;
+  total: number;
+  done: number;
+  inProgress: number;
+  percent: number | null;
+}
+
+function labelProgressRow(
+  key: LabelFilter,
+  name: string,
+  color: string | null,
+  tasks: ProjectTask[],
+): LabelProgressRow {
+  const done = tasks.filter((t) => t.status === 'done').length;
+  const inProgress = tasks.filter((t) => t.status === 'in_progress' || t.status === 'review').length;
+  const total = tasks.length;
+  return { key, name, color, total, done, inProgress, percent: total === 0 ? null : Math.round((done / total) * 100) };
+}
+
+function computeLabelProgress(backlog: ProjectTask[], labels: ProjectLabel[]): LabelProgressRow[] {
+  // Subtasks excluded from counts (children never count toward top-level
+  // totals — CLAUDE.md); wontdo excluded from both numerator and denominator
+  // (treated as out-of-scope, not as done — see spec's flagged decision).
+  const scoped = backlog.filter((t) => !t.parentTaskId && t.status !== 'wontdo');
+
+  const rows = [...labels]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((l) => labelProgressRow(l.id, l.name, l.color, filterTasksByLabel(scoped, l.id)));
+
+  const unlabeled = filterTasksByLabel(scoped, 'unlabeled');
+  if (unlabeled.length > 0) {
+    rows.push(labelProgressRow('unlabeled', 'Unlabeled', null, unlabeled));
+  }
+  return rows;
+}
+
+function LabelProgressSection({
+  backlog,
+  labels,
+  labelFilter,
+  onSelectLabel,
+}: {
+  backlog: ProjectTask[];
+  labels: ProjectLabel[];
+  labelFilter: LabelFilter;
+  onSelectLabel: (filter: LabelFilter) => void;
+}) {
+  const rows = useMemo(() => computeLabelProgress(backlog, labels), [backlog, labels]);
+  if (labels.length === 0) return null;
+
+  return (
+    <ChartCard title="Progress per label" subtitle="done / total, excluding subtasks and won't-do — no sprint required">
+      <div className="flex flex-col gap-1.5 py-1">
+        {rows.map((row) => {
+          const color = labelColorOf({ color: row.color });
+          const active = labelFilter === row.key;
+          return (
+            <button
+              key={row.key}
+              onClick={() => onSelectLabel(row.key)}
+              title={`Filter board/backlog to ${row.name}`}
+              className={`flex items-center gap-2 rounded px-1.5 py-1 text-left text-xs transition-colors ${
+                active ? 'bg-surface-hover' : 'hover:bg-surface-hover'
+              }`}
+            >
+              <span className="flex w-28 shrink-0 items-center gap-1.5 truncate text-muted">
+                <LabelDot color={color} />
+                <span className="truncate">{row.name}</span>
+              </span>
+              <div className="h-4 flex-1 rounded-sm bg-canvas">
+                <div
+                  className="h-full rounded-sm"
+                  style={{ width: `${row.percent ?? 0}%`, background: color }}
+                />
+              </div>
+              <span className="w-14 shrink-0 tabular-nums text-right text-muted">
+                {row.done}/{row.total}
+              </span>
+              <span className="w-9 shrink-0 tabular-nums text-right text-faint">
+                {row.percent === null ? '—' : `${row.percent}%`}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </ChartCard>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Dashboard
 // ---------------------------------------------------------------------------
 
@@ -252,16 +352,22 @@ export function ProjectDashboard({
   members,
   leadUserId,
   selectedSprint,
+  labelFilter,
+  onSelectLabel,
 }: {
   projectId: string;
   members: ProjectMember[];
   leadUserId: string | null;
   selectedSprint: ApiSprint | null;
+  /** Shared with Board/Backlog/LabelSwitcher — one source of truth for the selected label. */
+  labelFilter: LabelFilter;
+  onSelectLabel: (filter: LabelFilter) => void;
 }) {
   const [rangeKey, setRangeKey] = useState<RangeKey>('sprint');
   const range = useMemo(() => rangeFor(rangeKey), [rangeKey]);
   const { data: kpis, isLoading, error } = useProjectKpis(projectId, selectedSprint?.id, range);
   const { data: backlog } = useBacklog(projectId);
+  const { data: labels } = useProjectLabels(projectId);
   const refresh = useRefreshStats();
 
   if (error) {
@@ -296,6 +402,16 @@ export function ProjectDashboard({
             refreshing={refresh.isPending}
           />
         </div>
+      </div>
+
+      {/* per-label progress — no sprint required, so it's the first real content */}
+      <div className="mb-2.5">
+        <LabelProgressSection
+          backlog={backlog ?? []}
+          labels={labels ?? []}
+          labelFilter={labelFilter}
+          onSelectLabel={onSelectLabel}
+        />
       </div>
 
       {/* headline tiles */}

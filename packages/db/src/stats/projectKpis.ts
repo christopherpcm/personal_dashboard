@@ -44,7 +44,7 @@ import {
   type WipRow,
 } from '@flowtick/shared';
 import type { Db } from '../client';
-import { activityLog, sprints, tasks } from '../schema';
+import { activityLog, sprints, taskAssignees, tasks } from '../schema';
 import {
   endOfLocalDayUtc,
   enumerateDayKeys,
@@ -80,6 +80,8 @@ interface KpiTaskRow {
   status: TaskStatus;
   sprintId: string | null;
   assigneeId: string | null;
+  /** Full assignee set (primary included) — drives per-assignee breakdowns. */
+  assigneeIds: string[];
   createdBy: string;
   estimatePoints: number | null;
   dueAt: Date | null;
@@ -99,7 +101,7 @@ export async function computeProjectKpis(
   // ------------------------------------------------------------------
   // Load all (non-deleted) project tasks once; everything derives from it.
   // ------------------------------------------------------------------
-  const taskRows: KpiTaskRow[] = await db
+  const taskRowsBase = await db
     .select({
       id: tasks.id,
       status: tasks.status,
@@ -119,6 +121,25 @@ export async function computeProjectKpis(
         isNull(tasks.deletedAt),
       ),
     );
+
+  const taskIds = taskRowsBase.map((t) => t.id);
+  const assigneeRows =
+    taskIds.length === 0
+      ? []
+      : await db
+          .select({ taskId: taskAssignees.taskId, userId: taskAssignees.userId })
+          .from(taskAssignees)
+          .where(inArray(taskAssignees.taskId, taskIds));
+  const assigneeIdsByTask = new Map<string, string[]>();
+  for (const row of assigneeRows) {
+    const arr = assigneeIdsByTask.get(row.taskId) ?? [];
+    arr.push(row.userId);
+    assigneeIdsByTask.set(row.taskId, arr);
+  }
+  const taskRows: KpiTaskRow[] = taskRowsBase.map((t) => ({
+    ...t,
+    assigneeIds: assigneeIdsByTask.get(t.id) ?? [],
+  }));
 
   // Status transitions + sprint moves from the activity log (one query).
   const activityRows = await db
@@ -387,11 +408,19 @@ function cfd(
   });
 }
 
+/** Each row's assignee ids, or `[null]` (the "unassigned" bucket) when empty. */
+function assigneeBuckets(t: { assigneeIds: string[] }): (string | null)[] {
+  return t.assigneeIds.length > 0 ? t.assigneeIds : [null];
+}
+
+/** A task with N assignees contributes to N rows — see workload() for the rationale. */
 function wip(taskRows: KpiTaskRow[]): WipRow[] {
   const counts = new Map<string | null, number>();
   for (const t of taskRows) {
     if (!WIP_STATUSES.includes(t.status)) continue;
-    counts.set(t.assigneeId, (counts.get(t.assigneeId) ?? 0) + 1);
+    for (const assigneeId of assigneeBuckets(t)) {
+      counts.set(assigneeId, (counts.get(assigneeId) ?? 0) + 1);
+    }
   }
   return [...counts.entries()]
     .map(([assigneeId, count]) => ({ assigneeId, count }))
@@ -401,15 +430,17 @@ function wip(taskRows: KpiTaskRow[]): WipRow[] {
 function assigneeStatus(scopedTasks: KpiTaskRow[], from: Date, to: Date): AssigneeStatusRow[] {
   const rows = new Map<string | null, AssigneeStatusRow>();
   for (const t of scopedTasks) {
-    let row = rows.get(t.assigneeId);
-    if (!row) {
-      row = { assigneeId: t.assigneeId, byStatus: emptyStatusRecord(), total: 0, completedInRange: 0 };
-      rows.set(t.assigneeId, row);
-    }
-    row.byStatus[t.status] += 1;
-    row.total += 1;
-    if (t.status === 'done' && t.completedAt && t.completedAt >= from && t.completedAt <= to) {
-      row.completedInRange += 1;
+    for (const assigneeId of assigneeBuckets(t)) {
+      let row = rows.get(assigneeId);
+      if (!row) {
+        row = { assigneeId, byStatus: emptyStatusRecord(), total: 0, completedInRange: 0 };
+        rows.set(assigneeId, row);
+      }
+      row.byStatus[t.status] += 1;
+      row.total += 1;
+      if (t.status === 'done' && t.completedAt && t.completedAt >= from && t.completedAt <= to) {
+        row.completedInRange += 1;
+      }
     }
   }
   return [...rows.values()].sort((a, b) => b.total - a.total);

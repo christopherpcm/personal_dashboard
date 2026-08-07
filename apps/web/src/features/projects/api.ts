@@ -251,6 +251,18 @@ export function assignProjectTask(
   }).then((r) => r.task);
 }
 
+/** Replace the task's full assignee set (primary included). */
+export function setProjectTaskAssignees(
+  projectId: string,
+  taskId: string,
+  assigneeIds: string[],
+): Promise<ProjectTask> {
+  return apiFetch<{ task: ProjectTask }>(`/v1/projects/${projectId}/tasks/${taskId}/assignees`, {
+    method: 'POST',
+    body: { assigneeIds },
+  }).then((r) => r.task);
+}
+
 export function setProjectTaskSprint(
   projectId: string,
   taskId: string,

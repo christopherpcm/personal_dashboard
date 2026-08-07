@@ -337,6 +337,135 @@ describe.skipIf(!dbUrl)('sprint board (integration)', () => {
     expect(unassign.body.task.assigneeId).toBeNull();
   });
 
+  it('ASSIGNEES (full set): members only, added get notified, dropped primary is demoted', async () => {
+    const task = await createProjectTaskViaApi(base, fx.lead, fx.ws, projectId, {
+      title: 'multi-assign me',
+      sprintId,
+      assigneeId: fx.lead.id,
+    });
+    expect(task.assigneeId).toBe(fx.lead.id);
+
+    // member cannot set the assignee set (task.assign is lead/global_admin)
+    const denied = await api(
+      base,
+      fx.member.token,
+      'POST',
+      `/v1/projects/${projectId}/tasks/${task.id}/assignees`,
+      { workspaceId: fx.ws, body: { assigneeIds: [fx.member.id] } },
+    );
+    expect(denied.status).toBe(403);
+
+    // a non-project-member in the set -> 400
+    const badSet = await api(
+      base,
+      fx.lead.token,
+      'POST',
+      `/v1/projects/${projectId}/tasks/${task.id}/assignees`,
+      { workspaceId: fx.ws, body: { assigneeIds: [fx.lead.id, fx.outsider.id] } },
+    );
+    expect(badSet.status).toBe(400);
+
+    // add member alongside the existing primary (lead) -> member gets notified, lead doesn't (self)
+    const added = await api(
+      base,
+      fx.lead.token,
+      'POST',
+      `/v1/projects/${projectId}/tasks/${task.id}/assignees`,
+      { workspaceId: fx.ws, body: { assigneeIds: [fx.lead.id, fx.member.id] } },
+    );
+    expect(added.status).toBe(200);
+    expect(added.body.task.assigneeId).toBe(fx.lead.id); // primary unchanged
+    expect(new Set(added.body.task.assigneeIds)).toEqual(new Set([fx.lead.id, fx.member.id]));
+
+    const memberNotified = await sql`
+      select id from notifications
+      where workspace_id = ${fx.ws} and user_id = ${fx.member.id} and type = 'task.assigned'
+        and payload->>'taskId' = ${task.id}
+    `;
+    expect(memberNotified.length).toBe(1);
+    const leadNotified = await sql`
+      select id from notifications
+      where workspace_id = ${fx.ws} and user_id = ${fx.lead.id} and type = 'task.assigned'
+        and payload->>'taskId' = ${task.id}
+    `;
+    expect(leadNotified.length).toBe(0); // lead was already assigned before this call
+
+    const addedActivity = await api(base, fx.lead.token, 'GET', `/v1/projects/${projectId}/activity`, {
+      workspaceId: fx.ws,
+    });
+    const memberAssignedEntries = addedActivity.body.activity.filter(
+      (e: { action: string; entityId: string; meta: { assigneeId?: string } }) =>
+        e.action === 'task.assigned' && e.entityId === task.id && e.meta.assigneeId === fx.member.id,
+    );
+    expect(memberAssignedEntries).toHaveLength(1);
+
+    // dropping lead from the set demotes them from primary (assigneeId -> null)
+    const dropped = await api(
+      base,
+      fx.lead.token,
+      'POST',
+      `/v1/projects/${projectId}/tasks/${task.id}/assignees`,
+      { workspaceId: fx.ws, body: { assigneeIds: [fx.member.id] } },
+    );
+    expect(dropped.status).toBe(200);
+    expect(dropped.body.task.assigneeId).toBeNull();
+    expect(dropped.body.task.assigneeIds).toEqual([fx.member.id]);
+
+    const droppedActivity = await api(base, fx.lead.token, 'GET', `/v1/projects/${projectId}/activity`, {
+      workspaceId: fx.ws,
+    });
+    const leadUnassignedEntries = droppedActivity.body.activity.filter(
+      (e: { action: string; entityId: string; meta: { assigneeId?: string } }) =>
+        e.action === 'task.unassigned' && e.entityId === task.id && e.meta.assigneeId === fx.lead.id,
+    );
+    expect(leadUnassignedEntries).toHaveLength(1);
+    // dropping is not a notification-worthy event
+    const leadUnassignNotified = await sql`
+      select id from notifications
+      where workspace_id = ${fx.ws} and user_id = ${fx.lead.id} and type = 'task.assigned'
+        and payload->>'taskId' = ${task.id}
+    `;
+    expect(leadUnassignNotified.length).toBe(0);
+  });
+
+  it('workload counts a shared task once per assignee, not once per task', async () => {
+    const project = await createProjectViaApi(base, fx.lead, fx.ws, {
+      name: 'Shared Workload',
+      key: 'SHW',
+    });
+    await addMemberViaApi(base, fx.lead, fx.ws, project.id, fx.member.id);
+    const sprint = await createSprintViaApi(base, fx.lead, fx.ws, project.id, { name: 'SW S1' });
+    await api(base, fx.lead.token, 'POST', `/v1/projects/${project.id}/sprints/${sprint.id}/start`, {
+      workspaceId: fx.ws,
+    });
+
+    const shared = await createProjectTaskViaApi(base, fx.lead, fx.ws, project.id, {
+      title: 'shared task',
+      sprintId: sprint.id,
+      assigneeId: fx.lead.id,
+      estimatePoints: 5,
+    });
+    await api(base, fx.lead.token, 'POST', `/v1/projects/${project.id}/tasks/${shared.id}/assignees`, {
+      workspaceId: fx.ws,
+      body: { assigneeIds: [fx.lead.id, fx.member.id] },
+    });
+
+    const res = await api(base, fx.member.token, 'GET', `/v1/projects/${project.id}/workload`, {
+      workspaceId: fx.ws,
+    });
+    expect(res.status).toBe(200);
+    const leadRow = res.body.workload.find(
+      (w: { assigneeId: string | null }) => w.assigneeId === fx.lead.id,
+    );
+    const memberRow = res.body.workload.find(
+      (w: { assigneeId: string | null }) => w.assigneeId === fx.member.id,
+    );
+    expect(leadRow.total).toBe(1);
+    expect(leadRow.points).toBe(5);
+    expect(memberRow.total).toBe(1);
+    expect(memberRow.points).toBe(5);
+  });
+
   it('move can also (re)assign in one call, with the same restrictions', async () => {
     const task = await createProjectTaskViaApi(base, fx.lead, fx.ws, projectId, {
       title: 'drag-assign',

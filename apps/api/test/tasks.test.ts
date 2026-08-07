@@ -358,6 +358,8 @@ describe.skipIf(!dbUrl)('tasks (integration)', () => {
     let projectId: string;
     let projectTaskId: string;
     let tokenC: string; // member of workspace, NOT of the project
+    let tokenD: string; // project member, SECONDARY (non-primary) assignee
+    let userDId: string;
 
     beforeAll(async () => {
       tokenC = await devLogin(base, 'tasks-c@flowtick.dev', 'Tasks C');
@@ -366,6 +368,15 @@ describe.skipIf(!dbUrl)('tasks (integration)', () => {
         body: { email: 'tasks-c@flowtick.dev', role: 'member' },
       });
       await api(base, tokenC, 'GET', '/v1/workspaces');
+
+      tokenD = await devLogin(base, 'tasks-d@flowtick.dev', 'Tasks D');
+      await api(base, tokenA, 'POST', `/v1/workspaces/${ws}/invites`, {
+        workspaceId: ws,
+        body: { email: 'tasks-d@flowtick.dev', role: 'member' },
+      });
+      await api(base, tokenD, 'GET', '/v1/workspaces');
+      const meD = await api(base, tokenD, 'GET', '/v1/me');
+      userDId = meD.body.user.id as string;
 
       // Seed a project + membership directly (project routes are another wave)
       const rows = await server.deps
@@ -384,6 +395,18 @@ describe.skipIf(!dbUrl)('tasks (integration)', () => {
       projectTaskId = created.body.task.id;
       await server.deps
         .sql`update tasks set assignee_id = ${meB.body.user.id} where id = ${projectTaskId}::uuid`;
+      // Keep the task_assignees invariant (primary assignee is also a member
+      // of the full assignee set) since this bypasses the repo layer.
+      await server.deps
+        .sql`insert into task_assignees (task_id, user_id, workspace_id) values (${projectTaskId}::uuid, ${meB.body.user.id}, ${ws}::uuid)`;
+
+      // D is a SECONDARY (non-primary) assignee: project member, added to
+      // task_assignees, but assignee_id (primary) stays B's. Exercises the
+      // "any assignee, not just primary" visibility change.
+      await server.deps
+        .sql`insert into project_members (project_id, user_id, workspace_id) values (${projectId}::uuid, ${userDId}, ${ws}::uuid)`;
+      await server.deps
+        .sql`insert into task_assignees (task_id, user_id, workspace_id) values (${projectTaskId}::uuid, ${userDId}, ${ws}::uuid)`;
     });
 
     it('project members and global_admin see project tasks; non-members do not', async () => {
@@ -408,6 +431,18 @@ describe.skipIf(!dbUrl)('tasks (integration)', () => {
         workspaceId: ws,
       });
       expect(taskIds(none)).toHaveLength(0);
+    });
+
+    it('assignee:me also matches a SECONDARY (non-primary) assignee', async () => {
+      const res = await api(base, tokenD, 'GET', '/v1/tasks?view=assignee:me', {
+        workspaceId: ws,
+      });
+      expect(taskIds(res)).toEqual([projectTaskId]);
+      // D is not primary — the assignee_id column is still B's.
+      const direct = await api(base, tokenD, 'GET', `/v1/tasks/${projectTaskId}`, {
+        workspaceId: ws,
+      });
+      expect(direct.body.task.assigneeId).not.toBe(userDId);
     });
 
     it('non-members cannot create into the project', async () => {

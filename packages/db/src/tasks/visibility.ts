@@ -7,7 +7,7 @@
 import { and, eq, exists, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { Role } from '@flowtick/shared';
 import type { Db } from '../client';
-import { lists, projectMembers, tasks } from '../schema';
+import { lists, projectMembers, taskAssignees, tasks } from '../schema';
 
 export interface TaskScope {
   workspaceId: string;
@@ -73,12 +73,17 @@ export function openTasksCond(db: Db, scope: TaskScope): SQL {
 // ---------------------------------------------------------------------------
 
 /**
- * Condition: the task's home is a project the caller can see AND it is assigned
- * to the caller. Project tasks in the date-scoped personal views surface only
- * when they are mine — a teammate's task in a shared project stays out.
+ * Condition: the task's home is a project the caller can see AND the caller
+ * is one of its assignees (primary or not). Project tasks in the date-scoped
+ * personal views surface only when they are mine — a teammate's task in a
+ * shared project stays out.
  */
 export function inAssignedProjectCond(db: Db, scope: TaskScope): SQL {
-  return and(inVisibleProjectCond(db, scope), eq(tasks.assigneeId, scope.userId)) as SQL;
+  const sub = db
+    .select({ one: sql`1` })
+    .from(taskAssignees)
+    .where(and(eq(taskAssignees.taskId, tasks.id), eq(taskAssignees.userId, scope.userId)));
+  return and(inVisibleProjectCond(db, scope), exists(sub)) as SQL;
 }
 
 /**

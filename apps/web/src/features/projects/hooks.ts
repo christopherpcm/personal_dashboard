@@ -274,6 +274,18 @@ export function useAssignProjectTask(projectId: string) {
   });
 }
 
+export function useSetProjectTaskAssignees(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ taskId, assigneeIds }: { taskId: string; assigneeIds: string[] }) =>
+      pApi.setProjectTaskAssignees(projectId, taskId, assigneeIds),
+    onSuccess: (task) => {
+      qc.setQueryData(projectKeys.task(projectId, task.id), task);
+      invalidateProjectData(qc, projectId);
+    },
+  });
+}
+
 export function useSetTaskSprint(projectId: string) {
   const qc = useQueryClient();
   return useMutation({

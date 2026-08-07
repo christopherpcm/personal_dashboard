@@ -61,7 +61,7 @@ export function BoardCard({
             {task.subtaskDoneCount ?? 0}/{task.subtaskCount}
           </span>
         )}
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center">
           {task.assigneeId ? (
             <Avatar
               user={assignee ?? { userId: task.assigneeId, displayName: null, email: '?' }}
@@ -69,6 +69,14 @@ export function BoardCard({
             />
           ) : (
             <Avatar user={null} size={20} />
+          )}
+          {task.assigneeIds.length > (task.assigneeId ? 1 : 0) && (
+            <span
+              title={`${task.assigneeIds.length} assignees`}
+              className="-ml-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-border bg-surface text-[9px] font-medium text-muted"
+            >
+              +{task.assigneeIds.length - (task.assigneeId ? 1 : 0)}
+            </span>
           )}
         </div>
       </div>

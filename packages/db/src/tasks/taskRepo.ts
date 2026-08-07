@@ -34,6 +34,7 @@ import {
   projectMembers,
   projects,
   tags,
+  taskAssignees,
   taskOccurrences,
   taskTags,
   tasks,
@@ -65,6 +66,12 @@ export interface TaskViewEntry extends TaskRow {
   subtaskDoneCount?: number;
   /** Child tasks (single-level), only populated for top-level rows via meta(). */
   subtasks?: TaskViewEntry[];
+  /**
+   * Full assignee set (project tasks only; primary `assigneeId` is always a
+   * member of this list). Populated for project-task view queries via
+   * projectsDb's `withAssignees`.
+   */
+  assigneeIds?: string[];
 }
 
 export interface TaskMeta {
@@ -163,13 +170,31 @@ export function taskRepo(db: Db, scope: TaskScope) {
     return lead;
   }
 
+  /** SQL condition: caller is one of the task's assignees (primary or not). */
+  function assignedToMeCond(): SQL {
+    const sub = db
+      .select({ one: sql`1` })
+      .from(taskAssignees)
+      .where(and(eq(taskAssignees.taskId, tasks.id), eq(taskAssignees.userId, scope.userId)));
+    return exists(sub) as SQL;
+  }
+
+  async function isAssignee(taskId: string): Promise<boolean> {
+    const rows = await db
+      .select({ one: sql`1` })
+      .from(taskAssignees)
+      .where(and(eq(taskAssignees.taskId, taskId), eq(taskAssignees.userId, scope.userId)))
+      .limit(1);
+    return rows.length > 0;
+  }
+
   async function canWrite(row: TaskRow): Promise<boolean> {
     if (!row.projectId) return true;
     return can(scope.role, 'task.editInProject', {
       // membership is implied: active() already proved the row is visible
       isProjectMember: true,
       isProjectLead: (await projectLead(row.projectId)) === scope.userId,
-      isAssignee: row.assigneeId === scope.userId,
+      isAssignee: await isAssignee(row.id),
       isCreator: row.createdBy === scope.userId,
     });
   }
@@ -407,20 +432,21 @@ export function taskRepo(db: Db, scope: TaskScope) {
         break;
       }
       case 'assigneeMe':
-        cond = and(active(), eq(tasks.assigneeId, scope.userId)) as SQL;
+        cond = and(active(), assignedToMeCond()) as SQL;
         break;
       case 'mywork':
         // Asana-style "My Work" (plan.md §4/§5 visibility): open tasks
-        // assigned to me across every project I can see, PLUS my own personal
-        // tasks that carry a due date. The visibility guard in open() already
-        // limits project rows to projects I'm a member of and personal rows to
-        // lists I own. Occurrence expansion is intentionally skipped here — the
-        // frontend buckets by dueAt, so recurring tasks show their current
-        // occurrence once (documented deviation from the next7 expansion).
+        // assigned to me (primary or not) across every project I can see,
+        // PLUS my own personal tasks that carry a due date. The visibility
+        // guard in open() already limits project rows to projects I'm a
+        // member of and personal rows to lists I own. Occurrence expansion is
+        // intentionally skipped here — the frontend buckets by dueAt, so
+        // recurring tasks show their current occurrence once (documented
+        // deviation from the next7 expansion).
         cond = and(
           open(),
           or(
-            and(isNotNull(tasks.projectId), eq(tasks.assigneeId, scope.userId)),
+            and(isNotNull(tasks.projectId), assignedToMeCond()),
             and(isNotNull(tasks.listId), isNotNull(tasks.dueAt)),
           ),
         ) as SQL;
@@ -1087,7 +1113,7 @@ export function taskRepo(db: Db, scope: TaskScope) {
               openCond,
               isNull(tasks.parentTaskId),
               or(
-                and(isNotNull(tasks.projectId), eq(tasks.assigneeId, scope.userId)),
+                and(isNotNull(tasks.projectId), assignedToMeCond()),
                 and(isNotNull(tasks.listId), isNotNull(tasks.dueAt)),
               ),
             ),

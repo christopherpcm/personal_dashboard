@@ -85,12 +85,16 @@ export interface ProjectTask {
   priority: ProjectTaskPriority;
   dueAt: string | null;
   startAt: string | null;
+  /** Primary assignee — always a member of `assigneeIds`. */
   assigneeId: string | null;
+  /** Full assignee set (primary included). */
+  assigneeIds: string[];
   estimatePoints: number | null;
   /** Estimated duration in minutes (null = unsized). */
   durationMinutes: number | null;
   sortOrder: number;
   createdBy: string;
+  createdAt: string;
   completedAt: string | null;
   /** Parent task id when this task is a subtask; null for top-level. */
   parentTaskId?: string | null;

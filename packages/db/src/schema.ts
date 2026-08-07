@@ -388,6 +388,32 @@ export const taskTags = pgTable(
   ],
 );
 
+/**
+ * Full multi-assignee set for a project task (mirrors `task_tags`).
+ * `tasks.assigneeId` stays the scalar "primary" — whenever it's non-null it
+ * is also a row here (app-enforced in projectsDb.ts, same as project leads
+ * are always also a `project_members` row).
+ */
+export const taskAssignees = pgTable(
+  'task_assignees',
+  {
+    taskId: uuid('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.taskId, t.userId] }),
+    index('task_assignees_ws_idx').on(t.workspaceId),
+    index('task_assignees_user_idx').on(t.userId),
+  ],
+);
+
 /** Per-date completion/skip of recurring tasks (RRULE stays on the task). */
 export const taskOccurrences = pgTable(
   'task_occurrences',

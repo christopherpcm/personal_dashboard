@@ -15,6 +15,7 @@ import {
   assignTaskInput,
   boardMoveInput,
   createProjectTaskInput,
+  setTaskAssigneesInput,
   setTaskSprintInput,
   updateProjectTaskInput,
   TASK_STATUSES,
@@ -84,6 +85,17 @@ async function assertAssignable(
   }
 }
 
+/** Same guard as assertAssignable, for a full assignee-id set. */
+async function assertAllAssignable(
+  scope: ProjectsScope,
+  projectId: string,
+  assigneeIds: string[],
+): Promise<void> {
+  for (const id of assigneeIds) {
+    await assertAssignable(scope, projectId, id);
+  }
+}
+
 /** Assignment side effects: activity + notification + events (plan.md §7.2). */
 async function recordAssignment(
   deps: AppDeps,
@@ -149,6 +161,40 @@ async function recordAssignment(
   }
 }
 
+/**
+ * Full-set assignment diff (used by the multi-assignee /assignees endpoint):
+ * newly added ids get the same activity+notification+push+email treatment as
+ * a single assign; ids dropped from the set get an activity entry only — no
+ * notification, matching how a plain unassign already behaves.
+ */
+async function recordAssigneesDiff(
+  deps: AppDeps,
+  c: AppContext,
+  ctx: ProjectRequestCtx,
+  task: TaskRow,
+  beforeIds: string[],
+  afterIds: string[],
+): Promise<void> {
+  const beforeSet = new Set(beforeIds);
+  const afterSet = new Set(afterIds);
+  const removed = beforeIds.filter((id) => !afterSet.has(id));
+  const added = afterIds.filter((id) => !beforeSet.has(id));
+
+  const actorId = c.get('user').id;
+  for (const assigneeId of removed) {
+    await ctx.scope.activity.add({
+      entityType: 'task',
+      entityId: task.id,
+      actorId,
+      action: 'task.unassigned',
+      meta: { projectId: ctx.project.id, assigneeId, title: task.title },
+    });
+  }
+  for (const assigneeId of added) {
+    await recordAssignment(deps, c, ctx, task, assigneeId);
+  }
+}
+
 function publishTaskEvent(
   deps: AppDeps,
   c: AppContext,
@@ -201,14 +247,21 @@ export function boardRoutes(deps: AppDeps): Hono<AppEnv> {
       await assertAssignable(ctx.scope, ctx.project.id, input.assigneeId ?? null);
     }
 
-    const updated = await ctx.scope.tasks.update(ctx.project.id, task.id, {
+    let updated = await ctx.scope.tasks.update(ctx.project.id, task.id, {
       status: input.toStatus,
       sortOrder: input.toSortOrder,
       completedAt: completedAtFor(task.status, input.toStatus, task.completedAt),
       ...(sprintChanges ? { sprintId: input.toSprintId } : {}),
-      ...(assigneeChanges ? { assigneeId: input.assigneeId } : {}),
     });
     if (!updated) throw new ApiError(404, 'not_found', 'Task not found');
+    if (assigneeChanges) {
+      const withPrimary = await ctx.scope.tasks.setPrimaryAssignee(
+        ctx.project.id,
+        task.id,
+        input.assigneeId ?? null,
+      );
+      if (withPrimary) updated = withPrimary;
+    }
 
     await ctx.scope.activity.add({
       entityType: 'task',
@@ -247,9 +300,11 @@ export function boardRoutes(deps: AppDeps): Hono<AppEnv> {
       await assertSprintTarget(ctx.scope, ctx.project.id, input.sprintId);
     }
     const assigneeId = input.assigneeId ?? null;
-    if (assigneeId !== null) {
+    const assigneeIds = input.assigneeIds ?? [];
+    if (assigneeId !== null || assigneeIds.length > 0) {
       requireCan(c, 'task.assign', ctx.resource());
       await assertAssignable(ctx.scope, ctx.project.id, assigneeId);
+      await assertAllAssignable(ctx.scope, ctx.project.id, assigneeIds);
     }
 
     const task = await ctx.scope.tasks.create(ctx.project.id, {
@@ -261,6 +316,7 @@ export function boardRoutes(deps: AppDeps): Hono<AppEnv> {
       sprintId: input.sprintId ?? null,
       projectLabelId: input.projectLabelId ?? null,
       assigneeId,
+      assigneeIds,
       estimatePoints: input.estimatePoints,
       dueAt: input.dueAt != null ? new Date(input.dueAt) : null,
       startAt: input.startAt != null ? new Date(input.startAt) : null,
@@ -350,11 +406,32 @@ export function boardRoutes(deps: AppDeps): Hono<AppEnv> {
     const input = await parseBody(c, assignTaskInput);
     await assertAssignable(ctx.scope, ctx.project.id, input.assigneeId);
 
-    const updated = await ctx.scope.tasks.update(ctx.project.id, taskId, {
-      assigneeId: input.assigneeId,
-    });
+    const updated = await ctx.scope.tasks.setPrimaryAssignee(ctx.project.id, taskId, input.assigneeId);
     if (!updated) throw new ApiError(404, 'not_found', 'Task not found');
     await recordAssignment(deps, c, ctx, updated, input.assigneeId);
+    await publishTaskEvent(deps, c, 'updated', taskId);
+    return c.json({ task: updated });
+  });
+
+  // POST /v1/projects/:id/tasks/:taskId/assignees — {assigneeIds: string[]}
+  // Replaces the FULL assignee set (members only). Drops the primary from
+  // `assigneeId` if it's no longer in the set (see setPrimaryAssignee/
+  // replaceAssignees invariant in projectsDb.ts).
+  app.post('/projects/:id/tasks/:taskId/assignees', async (c) => {
+    const ctx = await loadProject(deps, c, c.req.param('id'));
+    const taskId = assertUuid(c.req.param('taskId'), 'Task');
+    const task = await ctx.scope.tasks.byId(ctx.project.id, taskId);
+    if (!task) throw new ApiError(404, 'not_found', 'Task not found');
+    requireCan(c, 'task.assign', ctx.resource());
+    const input = await parseBody(c, setTaskAssigneesInput);
+    await assertAllAssignable(ctx.scope, ctx.project.id, input.assigneeIds);
+
+    const beforeIds = task.assigneeIds ?? [];
+    await ctx.scope.tasks.replaceAssignees(taskId, input.assigneeIds);
+    const updated = await ctx.scope.tasks.byId(ctx.project.id, taskId);
+    if (!updated) throw new ApiError(404, 'not_found', 'Task not found');
+
+    await recordAssigneesDiff(deps, c, ctx, updated, beforeIds, input.assigneeIds);
     await publishTaskEvent(deps, c, 'updated', taskId);
     return c.json({ task: updated });
   });

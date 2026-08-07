@@ -177,6 +177,7 @@ function ProjectContent({ projectId }: { projectId: string }) {
               projectId={projectId}
               tasks={backlog ?? []}
               members={members}
+              labels={labels}
               labelFilter={labelFilter}
               sprints={sprintList}
               perm={perm}
@@ -190,6 +191,8 @@ function ProjectContent({ projectId }: { projectId: string }) {
               selectedSprint={
                 selectedSprint ?? sprintList.find((s) => s.status === 'active') ?? null
               }
+              labelFilter={labelFilter}
+              onSelectLabel={setLabelFilter}
             />
           ) : tab === 'calendar' ? (
             <SprintCalendarTab

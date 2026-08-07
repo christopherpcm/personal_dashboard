@@ -19,6 +19,7 @@ import {
   projectMembers,
   projects,
   sprints,
+  taskAssignees,
   taskDependencies,
   tasks,
   users,
@@ -109,6 +110,81 @@ export function projectsScope(db: Db, workspaceId: string) {
         subtaskCount: kids.length,
         subtaskDoneCount: kids.filter(isClosed).length,
       };
+    });
+  }
+
+  /** Batch-attach the full assignee-id set (primary included) onto each row. */
+  async function withAssignees<T extends TaskViewEntry>(rows: T[]): Promise<T[]> {
+    const ids = rows.map((r) => r.id);
+    const assigneeRows =
+      ids.length === 0
+        ? []
+        : await db
+            .select({ taskId: taskAssignees.taskId, userId: taskAssignees.userId })
+            .from(taskAssignees)
+            .where(inArray(taskAssignees.taskId, ids));
+    const byTask = new Map<string, string[]>();
+    for (const r of assigneeRows) {
+      const arr = byTask.get(r.taskId) ?? [];
+      arr.push(r.userId);
+      byTask.set(r.taskId, arr);
+    }
+    return rows.map((r) => ({ ...r, assigneeIds: byTask.get(r.id) ?? [] }));
+  }
+
+  /** Insert-or-replace this task's assignee set; demotes the primary if dropped. */
+  async function replaceAssignees(taskId: string, userIds: string[]): Promise<void> {
+    const uniqueIds = [...new Set(userIds)];
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(taskAssignees)
+        .where(and(eq(taskAssignees.taskId, taskId), eq(taskAssignees.workspaceId, workspaceId)));
+      if (uniqueIds.length > 0) {
+        await tx
+          .insert(taskAssignees)
+          .values(uniqueIds.map((userId) => ({ taskId, userId, workspaceId })))
+          .onConflictDoNothing();
+      }
+      const rows = await tx
+        .select({ assigneeId: tasks.assigneeId })
+        .from(tasks)
+        .where(and(eq(tasks.id, taskId), eq(tasks.workspaceId, workspaceId)))
+        .limit(1);
+      const current = rows[0];
+      if (current?.assigneeId && !uniqueIds.includes(current.assigneeId)) {
+        await tx
+          .update(tasks)
+          .set({ assigneeId: null, updatedAt: new Date() })
+          .where(and(eq(tasks.id, taskId), eq(tasks.workspaceId, workspaceId)));
+      }
+    });
+  }
+
+  /** Set the primary assignee; also adds them to the full assignee set (invariant). */
+  async function setPrimaryAssignee(
+    projectId: string,
+    taskId: string,
+    userId: string | null,
+  ): Promise<(TaskRow & { assigneeIds: string[] }) | null> {
+    return db.transaction(async (tx) => {
+      const rows = await tx
+        .update(tasks)
+        .set({ assigneeId: userId, updatedAt: new Date() })
+        .where(and(eq(tasks.id, taskId), projectTaskGuard(projectId)))
+        .returning();
+      const row = rows[0];
+      if (!row) return null;
+      if (userId !== null) {
+        await tx
+          .insert(taskAssignees)
+          .values({ taskId, userId, workspaceId })
+          .onConflictDoNothing();
+      }
+      const assigneeRows = await tx
+        .select({ userId: taskAssignees.userId })
+        .from(taskAssignees)
+        .where(eq(taskAssignees.taskId, taskId));
+      return { ...row, assigneeIds: assigneeRows.map((r) => r.userId) };
     });
   }
 
@@ -386,6 +462,18 @@ export function projectsScope(db: Db, workspaceId: string) {
             .update(tasks)
             .set({ assigneeId: null, updatedAt: new Date() })
             .where(and(projectTaskGuard(projectId), eq(tasks.assigneeId, userId)));
+          // Drop them from every task_assignees row in this project too —
+          // they're no longer a project member, so they can't stay assigned.
+          await tx.delete(taskAssignees).where(
+            and(
+              eq(taskAssignees.userId, userId),
+              eq(taskAssignees.workspaceId, workspaceId),
+              inArray(
+                taskAssignees.taskId,
+                tx.select({ id: tasks.id }).from(tasks).where(projectTaskGuard(projectId)),
+              ),
+            ),
+          );
           return true;
         });
       },
@@ -714,7 +802,7 @@ export function projectsScope(db: Db, workspaceId: string) {
             ),
           )
           .orderBy(asc(tasks.sortOrder), asc(tasks.createdAt));
-        return withSubtasks(rows);
+        return withAssignees(await withSubtasks(rows));
       },
       /** Single task (board detail panel) enriched with its subtasks + counts. */
       async byId(projectId: string, taskId: string): Promise<TaskViewEntry | null> {
@@ -725,7 +813,7 @@ export function projectsScope(db: Db, workspaceId: string) {
           .limit(1);
         const row = rows[0];
         if (!row) return null;
-        const [enriched] = await withSubtasks([row]);
+        const [enriched] = await withAssignees(await withSubtasks([row]));
         return enriched ?? null;
       },
       /** Any (non-deleted) task in the workspace + its list owner if personal. */
@@ -750,6 +838,8 @@ export function projectsScope(db: Db, workspaceId: string) {
           sprintId?: string | null | undefined;
           projectLabelId?: string | null | undefined;
           assigneeId?: string | null | undefined;
+          /** Additional assignees beyond the primary (primary is always included). */
+          assigneeIds?: string[] | undefined;
           estimatePoints?: number | null | undefined;
           dueAt?: Date | null | undefined;
           startAt?: Date | null | undefined;
@@ -770,23 +860,48 @@ export function projectsScope(db: Db, workspaceId: string) {
         if (values.projectLabelId != null) {
           await assertValidProjectLabel(db, values.projectLabelId, projectId);
         }
-        const rows = await db
-          .insert(tasks)
-          .values({
-            ...values,
-            parentTaskId: values.parentTaskId ?? null,
-            projectLabelId: values.projectLabelId ?? null,
-            // scoping + XOR home are forced here — never taken from the caller
-            workspaceId,
-            projectId,
-            listId: null,
-            completedAt:
-              values.status === 'done' || values.status === 'wontdo' ? new Date() : null,
-          })
-          .returning();
-        const row = rows[0];
-        if (!row) throw new Error('task insert returned no row');
-        return row;
+        const { assigneeIds, ...taskValues } = values;
+        const fullAssigneeSet = [
+          ...new Set([...(assigneeIds ?? []), ...(taskValues.assigneeId ? [taskValues.assigneeId] : [])]),
+        ];
+        const row = await db.transaction(async (tx) => {
+          const rows = await tx
+            .insert(tasks)
+            .values({
+              ...taskValues,
+              parentTaskId: taskValues.parentTaskId ?? null,
+              projectLabelId: taskValues.projectLabelId ?? null,
+              // scoping + XOR home are forced here — never taken from the caller
+              workspaceId,
+              projectId,
+              listId: null,
+              completedAt:
+                taskValues.status === 'done' || taskValues.status === 'wontdo' ? new Date() : null,
+            })
+            .returning();
+          const inserted = rows[0];
+          if (!inserted) throw new Error('task insert returned no row');
+          if (fullAssigneeSet.length > 0) {
+            await tx
+              .insert(taskAssignees)
+              .values(fullAssigneeSet.map((userId) => ({ taskId: inserted.id, userId, workspaceId })))
+              .onConflictDoNothing();
+          }
+          return inserted;
+        });
+        return { ...row, assigneeIds: fullAssigneeSet };
+      },
+      /** Replace this task's full assignee set (primary included); demotes the primary if dropped. */
+      async replaceAssignees(taskId: string, userIds: string[]): Promise<void> {
+        await replaceAssignees(taskId, userIds);
+      },
+      /** Set the primary assignee; also adds them to the full assignee set (invariant). */
+      async setPrimaryAssignee(
+        projectId: string,
+        taskId: string,
+        userId: string | null,
+      ): Promise<TaskRow | null> {
+        return setPrimaryAssignee(projectId, taskId, userId);
       },
       async update(
         projectId: string,
@@ -805,12 +920,13 @@ export function projectsScope(db: Db, workspaceId: string) {
             | 'sortOrder'
             | 'sprintId'
             | 'projectLabelId'
-            | 'assigneeId'
             | 'completedAt'
             | 'parentTaskId'
           >
         >,
       ) {
+        // Primary assignment goes through setPrimaryAssignee (keeps the
+        // task_assignees invariant); it is deliberately not part of this patch.
         if (patch.parentTaskId !== undefined && patch.parentTaskId !== null) {
           if (patch.parentTaskId === taskId) {
             throw new DomainError(400, 'invalid_request', 'A task cannot be its own parent');
@@ -840,7 +956,10 @@ export function projectsScope(db: Db, workspaceId: string) {
           .set({ ...patch, updatedAt: new Date() })
           .where(and(eq(tasks.id, taskId), projectTaskGuard(projectId)))
           .returning();
-        return rows[0] ?? null;
+        const row = rows[0];
+        if (!row) return null;
+        const [enriched] = await withAssignees([row]);
+        return enriched ?? null;
       },
       /** Next sort_order for appending to the project board/backlog. */
       async nextSortOrder(projectId: string) {
@@ -850,16 +969,22 @@ export function projectsScope(db: Db, workspaceId: string) {
           .where(projectTaskGuard(projectId));
         return (rows[0]?.max ?? 0) + 1;
       },
-      /** Per-assignee × status counts + points for the board header. */
+      /**
+       * Per-assignee × status counts + points for the board header. A task
+       * with N assignees contributes to N rows (once per assignee) — a
+       * shared task is meant to show up on everyone's workload, not just the
+       * primary's. Tasks with no assignees fall into the null bucket.
+       */
       async workload(projectId: string, sprintId?: string | null) {
         return db
           .select({
-            assigneeId: tasks.assigneeId,
+            assigneeId: taskAssignees.userId,
             status: tasks.status,
             count: sql<number>`count(*)::int`,
             points: sql<number>`coalesce(sum(${tasks.estimatePoints}), 0)::float`,
           })
           .from(tasks)
+          .leftJoin(taskAssignees, eq(taskAssignees.taskId, tasks.id))
           .where(
             and(
               projectTaskGuard(projectId),
@@ -870,7 +995,7 @@ export function projectsScope(db: Db, workspaceId: string) {
                   : eq(tasks.sprintId, sprintId),
             ),
           )
-          .groupBy(tasks.assigneeId, tasks.status);
+          .groupBy(taskAssignees.userId, tasks.status);
       },
     },
 

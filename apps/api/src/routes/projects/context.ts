@@ -7,7 +7,12 @@
  */
 import type { Context } from 'hono';
 import { can, type PermissionAction, type ResourceContext } from '@flowtick/shared';
-import { projectsScope, type ProjectRow, type ProjectsScope, type TaskRow } from '@flowtick/db';
+import {
+  projectsScope,
+  type ProjectRow,
+  type ProjectsScope,
+  type TaskViewEntry,
+} from '@flowtick/db';
 import { ApiError } from '../../errors';
 import type { AppDeps, AppEnv } from '../../types';
 
@@ -78,9 +83,13 @@ export function requireCan(
 }
 
 /** Task-level resource context: assignee/creator flags on top of project ones. */
-export function taskResource(ctx: ProjectRequestCtx, task: TaskRow, userId: string): ResourceContext {
+export function taskResource(
+  ctx: ProjectRequestCtx,
+  task: TaskViewEntry,
+  userId: string,
+): ResourceContext {
   return ctx.resource({
-    isAssignee: task.assigneeId === userId,
+    isAssignee: (task.assigneeIds ?? []).includes(userId),
     isCreator: task.createdBy === userId,
   });
 }

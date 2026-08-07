@@ -150,6 +150,8 @@ export const createProjectTaskInput = z.object({
   /** Shared project label (epic-style). Must belong to this project. */
   projectLabelId: z.uuid().nullable().optional(),
   assigneeId: z.string().min(1).nullable().optional(),
+  /** Additional assignees beyond the primary (primary is always included). */
+  assigneeIds: z.array(z.string().min(1)).optional(),
   estimatePoints: z.number().min(0).max(1000).nullable().optional(),
   dueAt: isoDateTimeSchema.nullable().optional(),
   startAt: isoDateTimeSchema.nullable().optional(),
@@ -174,10 +176,17 @@ export const updateProjectTaskInput = z.object({
 });
 export type UpdateProjectTaskInput = z.infer<typeof updateProjectTaskInput>;
 
+/** Set the PRIMARY assignee (also adds them to the full assignee set). */
 export const assignTaskInput = z.object({
   assigneeId: z.string().min(1).nullable(),
 });
 export type AssignTaskInput = z.infer<typeof assignTaskInput>;
+
+/** Replace the FULL assignee set. Drops the primary if it's no longer in the set. */
+export const setTaskAssigneesInput = z.object({
+  assigneeIds: z.array(z.string().min(1)),
+});
+export type SetTaskAssigneesInput = z.infer<typeof setTaskAssigneesInput>;
 
 export const setTaskSprintInput = z.object({
   sprintId: z.uuid().nullable(),

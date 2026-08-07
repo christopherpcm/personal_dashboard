@@ -26,6 +26,7 @@ import {
   projectMembers,
   projects,
   sprints,
+  taskAssignees,
   tasks,
 } from '../src/schema';
 import { and, eq } from 'drizzle-orm';
@@ -277,6 +278,15 @@ describe.skipIf(!dbUrl)('project KPIs (burndown, velocity, cycle/lead, CFD, scop
       ])
       .returning({ id: tasks.id, title: tasks.title });
     const idOf = (title: string) => inserted.find((t) => t.title === title)!.id;
+
+    // Keep the task_assignees invariant (primary assignee is also a member
+    // of the full assignee set) for the fixture rows that set assigneeId.
+    await db.insert(taskAssignees).values([
+      { taskId: idOf('ot1'), userId: alice, workspaceId: wsId },
+      { taskId: idOf('pt1'), userId: alice, workspaceId: wsId },
+      { taskId: idOf('pt2'), userId: alice, workspaceId: wsId },
+      { taskId: idOf('pt4'), userId: bob, workspaceId: wsId },
+    ]);
 
     // activity_log transitions in the EXACT Wave-1 board-move shape
     const move = (taskId: string, iso: string, from: string, to: string) => ({

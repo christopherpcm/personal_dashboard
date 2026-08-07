@@ -112,7 +112,14 @@ export async function createProjectTaskViaApi(
   ws: string,
   projectId: string,
   body: Record<string, unknown>,
-): Promise<{ id: string; status: string; sortOrder: number; sprintId: string | null }> {
+): Promise<{
+  id: string;
+  status: string;
+  sortOrder: number;
+  sprintId: string | null;
+  assigneeId: string | null;
+  assigneeIds: string[];
+}> {
   const res = await api(base, actor.token, 'POST', `/v1/projects/${projectId}/tasks`, {
     workspaceId: ws,
     body,

@@ -13,16 +13,17 @@ import { useBreakpoint } from '../../../lib/useBreakpoint';
 import {
   useAssignProjectTask,
   useCreateProjectTask,
+  useSetProjectTaskAssignees,
   useSetTaskSprint,
   useUpdateProjectTask,
 } from '../hooks';
 import type { ProjectPermCtx, TaskPermCtx } from '../permissions';
 import { canAssign, canCreateTask, canEditTask, canManageSprint } from '../permissions';
-import type { ApiSprint, ProjectMember, ProjectTask } from '../types';
+import type { ApiSprint, ProjectLabel, ProjectMember, ProjectTask } from '../types';
 import { AssigneePicker } from './AssigneePicker';
 import { filterTasksByLabel, type LabelFilter } from './LabelSwitcher';
 import { PointsEditor } from './PointsEditor';
-import { PriorityRing } from './ui';
+import { LabelChip, PriorityRing } from './ui';
 
 function AddToSprint({
   projectId,
@@ -66,6 +67,7 @@ function BacklogRow({
   projectId,
   task,
   members,
+  labels,
   sprints,
   perm,
   onOpen,
@@ -77,6 +79,7 @@ function BacklogRow({
   projectId: string;
   task: ProjectTask;
   members: ProjectMember[];
+  labels: ProjectLabel[];
   sprints: ApiSprint[];
   perm: ProjectPermCtx & { userId?: string };
   onOpen: (id: string) => void;
@@ -91,10 +94,14 @@ function BacklogRow({
   onToggleExpand?: () => void;
 }) {
   const assign = useAssignProjectTask(projectId);
+  const setAssignees = useSetProjectTaskAssignees(projectId);
   const update = useUpdateProjectTask(projectId);
   const subtaskCount = task.subtaskCount ?? 0;
   const subtaskDoneCount = task.subtaskDoneCount ?? 0;
   const showCaret = subtaskCount > 0 && !!onToggleExpand;
+  const label = task.projectLabelId ? (labels.find((l) => l.id === task.projectLabelId) ?? null) : null;
+  // Same "closed" treatment as the personal list's TaskRow.tsx.
+  const done = task.status === 'done' || task.status === 'wontdo';
 
   return (
     <div
@@ -116,7 +123,12 @@ function BacklogRow({
         onClick={() => onOpen(task.id)}
         className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[14px] text-text"
       >
-        <span className="min-w-0 truncate">{task.title}</span>
+        <span
+          className={`min-w-0 truncate ${done ? 'text-faint line-through decoration-[#5C5C5C]' : ''}`}
+        >
+          {task.title}
+        </span>
+        {label && <LabelChip label={label} className="shrink-0" />}
         {subtaskCount > 0 && (
           <span
             title={`${subtaskDoneCount}/${subtaskCount} subtasks`}
@@ -136,7 +148,11 @@ function BacklogRow({
       {/* Secondary row meta (points / assignee) is hidden on phone so title +
           priority + subtask badge stay legible; visible from sm up (plan Phase 4,
           Task 4.3). Editing stays reachable in task detail. */}
-      <div className="hidden shrink-0 items-center gap-2 opacity-80 group-hover:opacity-100 sm:flex">
+      <div
+        className={`hidden shrink-0 items-center gap-2 sm:flex ${
+          done ? 'opacity-60' : 'opacity-80 group-hover:opacity-100'
+        }`}
+      >
         {!isPhone && canManageSprint(perm) && (
           <AddToSprint
             projectId={projectId}
@@ -152,9 +168,16 @@ function BacklogRow({
         />
         <AssigneePicker
           members={members}
-          assigneeId={task.assigneeId}
+          assigneeIds={task.assigneeIds}
+          primaryAssigneeId={task.assigneeId}
           disabled={!canAssign(perm)}
-          onChange={(id) => assign.mutate({ taskId: task.id, assigneeId: id })}
+          onToggle={(userId) => {
+            const next = task.assigneeIds.includes(userId)
+              ? task.assigneeIds.filter((id) => id !== userId)
+              : [...task.assigneeIds, userId];
+            setAssignees.mutate({ taskId: task.id, assigneeIds: next });
+          }}
+          onMakePrimary={(userId) => assign.mutate({ taskId: task.id, assigneeId: userId })}
           size={22}
         />
       </div>
@@ -168,7 +191,7 @@ function canEditTaskRow(perm: ProjectPermCtx & { userId?: string }, task: Projec
     role: perm.role,
     isLead: perm.isLead,
     isMember: perm.isMember,
-    isAssignee: perm.userId != null && task.assigneeId === perm.userId,
+    isAssignee: perm.userId != null && task.assigneeIds.includes(perm.userId),
     isCreator: perm.userId != null && task.createdBy === perm.userId,
   };
   return canEditTask(ctx);
@@ -178,6 +201,7 @@ export function Backlog({
   projectId,
   tasks,
   members,
+  labels,
   sprints,
   perm,
   labelFilter = 'all',
@@ -186,6 +210,7 @@ export function Backlog({
   projectId: string;
   tasks: ProjectTask[];
   members: ProjectMember[];
+  labels: ProjectLabel[];
   sprints: ApiSprint[];
   /** Label switcher selection, shared with the board. Applied to top-level rows. */
   labelFilter?: LabelFilter;
@@ -234,9 +259,14 @@ export function Backlog({
   };
 
   // Filter before rendering; subtasks stay with their (matching) parent row.
-  const sorted = [...filterTasksByLabel(tasks, labelFilter)].sort(
-    (a, b) => a.sortOrder - b.sortOrder,
-  );
+  // Open tasks first (newest created on top); done/wontdo sink to the bottom
+  // as a group (same "closed" grouping TaskRow.tsx uses for the personal list).
+  const sorted = [...filterTasksByLabel(tasks, labelFilter)].sort((a, b) => {
+    const aClosed = a.status === 'done' || a.status === 'wontdo';
+    const bClosed = b.status === 'done' || b.status === 'wontdo';
+    if (aClosed !== bClosed) return aClosed ? 1 : -1;
+    return b.createdAt.localeCompare(a.createdAt);
+  });
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -287,6 +317,7 @@ export function Backlog({
                   projectId={projectId}
                   task={task}
                   members={members}
+                  labels={labels}
                   sprints={sprints}
                   perm={perm}
                   onOpen={onOpenTask}
@@ -300,6 +331,7 @@ export function Backlog({
                     projectId={projectId}
                     task={child}
                     members={members}
+                    labels={labels}
                     sprints={sprints}
                     perm={perm}
                     onOpen={onOpenTask}
