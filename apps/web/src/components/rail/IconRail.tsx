@@ -2,6 +2,7 @@ import { CalendarDays, Check, FolderKanban, Medal, Timer } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { AssistantPanel } from '../../features/assistant/AssistantPanel';
 import { NotificationsBell } from '../../features/notifications/NotificationsBell';
 import { SearchRailButton } from '../../features/palette/SearchRailButton';
 import { ProfileMenu } from '../../features/profile/ProfileMenu';
@@ -73,6 +74,7 @@ export function IconRail() {
 
       <div className="mt-auto flex flex-col items-center gap-3">
         <NotificationsBell />
+        <AssistantPanel />
         <ThemeToggleRailButton />
         <SyncRailButton />
         <HelpRailButton />

@@ -10,6 +10,7 @@ import {
   migrateWithLock,
   type SecretPasswordProvider,
 } from '@flowtick/db';
+import { configureAssistant } from './assistant/config';
 import { configureCalendarSync } from './calendarSync/config';
 import { startCalendarSyncJobs } from './calendarSync/jobs';
 import { loadEnv } from './env';
@@ -92,6 +93,9 @@ async function main(): Promise<void> {
 
   // Email unsubscribe links: HMAC secret (dormant/400s until UNSUBSCRIBE_SECRET is set).
   configureUnsubscribeSecret(env.unsubscribeSecret);
+
+  // Chat assistant: dormant until ANTHROPIC_API_KEY is set (404s until then).
+  configureAssistant({ apiKey: env.anthropicApiKey ?? null });
 
   const stopStatsScheduler = startStatsScheduler(server.deps);
   startNotifyJobs({ sql: server.deps.sql, db: server.deps.db });

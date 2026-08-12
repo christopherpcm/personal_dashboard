@@ -74,6 +74,12 @@ export interface ApiEnv {
    * unreadable — users would have to reconnect their calendars.
    */
   tokenEncryptionKey?: string;
+  /**
+   * Anthropic API key powering the read-only chat assistant. Dormant (like
+   * VAPID/calendar-sync) until set — the chat panel shows a not-configured
+   * hint and `POST /v1/assistant/chat` 404s.
+   */
+  anthropicApiKey?: string;
 }
 
 /**
@@ -161,6 +167,7 @@ export function loadEnv(env: NodeJS.ProcessEnv = process.env): ApiEnv {
     ...(ses ? { ses } : {}),
     ...(env.UNSUBSCRIBE_SECRET ? { unsubscribeSecret: env.UNSUBSCRIBE_SECRET } : {}),
     ...(env.TOKEN_ENCRYPTION_KEY ? { tokenEncryptionKey: env.TOKEN_ENCRYPTION_KEY } : {}),
+    ...(env.ANTHROPIC_API_KEY ? { anthropicApiKey: env.ANTHROPIC_API_KEY } : {}),
     calendarSync: {
       google: calendarCreds(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
       microsoft: calendarCreds(env.MS_CLIENT_ID, env.MS_CLIENT_SECRET),

@@ -51,7 +51,12 @@ export interface ApiRequestOptions {
   signal?: AbortSignal;
 }
 
-export async function apiFetch<T>(path: string, opts: ApiRequestOptions = {}): Promise<T> {
+/**
+ * Auth + workspace headers only, no JSON handling — for callers that need
+ * `fetch` directly (e.g. streaming a response body that isn't a single JSON
+ * payload). `apiFetch` below is built on this for the common JSON case.
+ */
+export function getAuthHeaders(opts: { skipWorkspaceHeader?: boolean } = {}): Record<string, string> {
   const headers: Record<string, string> = {};
   const token = tokenProvider();
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -59,6 +64,11 @@ export async function apiFetch<T>(path: string, opts: ApiRequestOptions = {}): P
     const ws = workspaceProvider();
     if (ws) headers['X-Workspace-Id'] = ws;
   }
+  return headers;
+}
+
+export async function apiFetch<T>(path: string, opts: ApiRequestOptions = {}): Promise<T> {
+  const headers = getAuthHeaders({ skipWorkspaceHeader: opts.skipWorkspaceHeader });
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
 
   let res: Response;

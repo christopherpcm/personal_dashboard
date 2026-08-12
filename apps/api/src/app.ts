@@ -3,6 +3,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { envelope, onError } from './errors';
 import { authMiddleware } from './middleware/auth';
 import { workspaceGate } from './middleware/workspace';
+import { assistantRoutes } from './routes/assistant';
 import { bootstrapRoutes } from './routes/bootstrap';
 import { calendarSyncCallbackRoute } from './routes/calendarSync/callback';
 import { calendarSyncRoutes } from './routes/calendarSync';
@@ -148,6 +149,7 @@ export function createApp(deps: AppDeps): Hono<import('./types').AppEnv> {
   // the isolation gate for everything registered after it
   v1.use('*', workspaceGate(deps));
   v1.route('/', workspaceAdminRoutes(deps));
+  v1.route('/', assistantRoutes(deps));
   v1.route('/', listRoutes(deps));
   v1.route('/', phase5Routes(deps));
   v1.route('/', taskDomainRoutes(deps));

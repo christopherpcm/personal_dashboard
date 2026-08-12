@@ -56,7 +56,7 @@ echo "==> 4/5 Build container + network configuration from $ENV_FILE"
 # Google/Outlook refresh tokens. Shipping it as a plaintext task-definition
 # env var would put the key and the ciphertext within one
 # ecs:DescribeTaskDefinition call of each other, which is no encryption at all.
-SENSITIVE_KEYS="DATABASE_URL VAPID_PRIVATE_KEY GOOGLE_CLIENT_SECRET MS_CLIENT_SECRET UNSUBSCRIBE_SECRET TOKEN_ENCRYPTION_KEY"
+SENSITIVE_KEYS="DATABASE_URL VAPID_PRIVATE_KEY GOOGLE_CLIENT_SECRET MS_CLIENT_SECRET UNSUBSCRIBE_SECRET TOKEN_ENCRYPTION_KEY ANTHROPIC_API_KEY"
 
 is_sensitive() {
   case " $SENSITIVE_KEYS " in *" $1 "*) return 0 ;; *) return 1 ;; esac
