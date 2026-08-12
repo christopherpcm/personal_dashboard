@@ -49,9 +49,10 @@ export function canManageLabels(ctx: ProjectPermCtx): boolean {
   return canManageProject(ctx);
 }
 
-/** Assign tasks to members: lead (if project_admin) | global_admin. */
+/** Assign tasks to members: any project member; global admin. */
 export function canAssign(ctx: ProjectPermCtx): boolean {
-  return canManageProject(ctx);
+  if (isAdmin(ctx.role)) return true;
+  return ctx.isMember;
 }
 
 /** Add a task to the project (any project member; global admin). */

@@ -42,7 +42,11 @@ const MATRIX: Record<PermissionAction, Record<Role, boolean | ResourceContext>> 
     global_admin: true,
   },
 
-  'task.assign': { member: false, project_admin: { isProjectLead: true }, global_admin: true },
+  'task.assign': {
+    member: { isProjectMember: true },
+    project_admin: { isProjectMember: true },
+    global_admin: true,
+  },
   'task.updateAssigned': {
     member: { isAssignee: true },
     project_admin: { isAssignee: true },

@@ -53,7 +53,7 @@ describe.skipIf(!dbUrl)('sprint board (integration)', () => {
     await sql?.end({ timeout: 5 });
   });
 
-  it('task creation: project member 201; outsider 404; assignee at create needs task.assign', async () => {
+  it('task creation: project member 201; outsider 404; any member may assign at create', async () => {
     const byMember = await api(base, fx.member.token, 'POST', `/v1/projects/${projectId}/tasks`, {
       workspaceId: fx.ws,
       body: { title: 'member task' },
@@ -69,14 +69,15 @@ describe.skipIf(!dbUrl)('sprint board (integration)', () => {
     });
     expect(byOutsider.status).toBe(404);
 
-    // member may not assign at create (task.assign is lead/global_admin)
+    // task.assign is now project-member-scoped: a plain member may assign at create
     const withAssignee = await api(base, fx.member.token, 'POST', `/v1/projects/${projectId}/tasks`, {
       workspaceId: fx.ws,
       body: { title: 'assigned at create', assigneeId: fx.member.id },
     });
-    expect(withAssignee.status).toBe(403);
+    expect(withAssignee.status).toBe(201);
+    expect(withAssignee.body.task.assigneeId).toBe(fx.member.id);
 
-    // lead assigning a NON-member -> 400
+    // assignee must still be a project member -> 400, even for the lead
     const badAssignee = await api(base, fx.lead.token, 'POST', `/v1/projects/${projectId}/tasks`, {
       workspaceId: fx.ws,
       body: { title: 'bad assignee', assigneeId: fx.outsider.id },
@@ -252,15 +253,16 @@ describe.skipIf(!dbUrl)('sprint board (integration)', () => {
       sprintId,
     });
 
-    // member cannot assign
-    const denied = await api(
+    // any project member can now assign (including self-assigning)
+    const memberSelfAssign = await api(
       base,
       fx.member.token,
       'POST',
       `/v1/projects/${projectId}/tasks/${task.id}/assign`,
       { workspaceId: fx.ws, body: { assigneeId: fx.member.id } },
     );
-    expect(denied.status).toBe(403);
+    expect(memberSelfAssign.status).toBe(200);
+    expect(memberSelfAssign.body.task.assigneeId).toBe(fx.member.id);
 
     // lead cannot assign a non-project-member
     const nonMember = await api(
@@ -345,15 +347,18 @@ describe.skipIf(!dbUrl)('sprint board (integration)', () => {
     });
     expect(task.assigneeId).toBe(fx.lead.id);
 
-    // member cannot set the assignee set (task.assign is lead/global_admin)
-    const denied = await api(
+    // any project member can now call the full-set endpoint too (task.assign
+    // is project-member-scoped) — no-op set here to avoid disturbing the
+    // fixture state the rest of this test relies on
+    const memberSets = await api(
       base,
       fx.member.token,
       'POST',
       `/v1/projects/${projectId}/tasks/${task.id}/assignees`,
-      { workspaceId: fx.ws, body: { assigneeIds: [fx.member.id] } },
+      { workspaceId: fx.ws, body: { assigneeIds: [fx.lead.id] } },
     );
-    expect(denied.status).toBe(403);
+    expect(memberSets.status).toBe(200);
+    expect(memberSets.body.task.assigneeIds).toEqual([fx.lead.id]);
 
     // a non-project-member in the set -> 400
     const badSet = await api(
@@ -490,12 +495,13 @@ describe.skipIf(!dbUrl)('sprint board (integration)', () => {
     `;
     expect(rows.length).toBe(1);
 
-    // member (assignee, not lead) may NOT reassign via move
+    // member (assignee, and now a permitted assigner too) may reassign via move
     const reassign = await api(base, fx.member.token, 'POST', `/v1/projects/${projectId}/board/move`, {
       workspaceId: fx.ws,
       body: { taskId: task.id, toStatus: 'in_progress', toSortOrder: 9, assigneeId: fx.lead.id },
     });
-    expect(reassign.status).toBe(403);
+    expect(reassign.status).toBe(200);
+    expect(reassign.body.task.assigneeId).toBe(fx.lead.id);
   });
 
   it('sprint add/remove endpoint honors sprint.manage and validates targets', async () => {

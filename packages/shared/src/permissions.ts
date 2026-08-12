@@ -68,9 +68,11 @@ const creator = (r: ResourceContext) => r.isCreator === true;
  * The permission map: action -> role -> rule.
  *
  * - Member: CRUD own personal data; view projects they belong to; update tasks
- *   assigned to them; comment on projects they belong to.
+ *   assigned to them; comment on projects they belong to; assign any task to
+ *   any fellow member within projects they belong to.
  * - Project Admin: member powers + create projects; edit/delete/manage members/
- *   sprints/assignment for projects they LEAD.
+ *   sprints for projects they LEAD. (Assignment is a project-membership power,
+ *   not a lead-only one — see task.assign.)
  * - Global Admin: workspace administration + all projects, but NOT other
  *   users' personal data.
  */
@@ -96,7 +98,7 @@ const PERMISSIONS: Record<PermissionAction, Record<Role, Rule>> = {
   // label to a task is gated by task.editInProject instead.
   'project.labels.manage': { member: false, project_admin: lead, global_admin: true },
 
-  'task.assign': { member: false, project_admin: lead, global_admin: true },
+  'task.assign': { member: projectMember, project_admin: projectMember, global_admin: true },
   'task.updateAssigned': {
     member: assignee,
     project_admin: (r) => assignee(r) || lead(r),
